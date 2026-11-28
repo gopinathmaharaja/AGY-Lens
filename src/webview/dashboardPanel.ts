@@ -18,6 +18,7 @@ export class DashboardPanel {
   private readonly panel: vscode.WebviewPanel;
   private readonly extensionUri: vscode.Uri;
   private disposables: vscode.Disposable[] = [];
+  private isDisposed = false;
 
   public static createOrShow(
     extensionUri: vscode.Uri,
@@ -98,7 +99,7 @@ export class DashboardPanel {
             break;
           case 'analyzePrompt': {
             const analysis = PromptAnalyzer.analyze(message.prompt);
-            this.panel.webview.postMessage({
+            this.postMessage({
               type: 'promptAnalyzed',
               analysis
             });
@@ -106,7 +107,7 @@ export class DashboardPanel {
           }
           case 'improvePrompt': {
             const improved = PromptImprover.improve(message.prompt);
-            this.panel.webview.postMessage({
+            this.postMessage({
               type: 'promptImproved',
               improved
             });
@@ -122,7 +123,7 @@ export class DashboardPanel {
               availableModels: models,
               modelUsage
             });
-            this.panel.webview.postMessage({
+            this.postMessage({
               type: 'modelRecommended',
               recommendation: rec
             });
@@ -138,17 +139,34 @@ export class DashboardPanel {
       this.disposables
     );
 
-    // Subscribe to sync updates
-    this.syncService.onSnapshotUpdated(() => {
-      this.sendData();
-    });
+    // Subscribe to sync updates (registered in disposables so it unsubscribes on panel close)
+    this.syncService.onSnapshotUpdated(
+      () => {
+        if (!this.isDisposed) {
+          this.sendData().catch(() => {});
+        }
+      },
+      null,
+      this.disposables
+    );
+  }
+
+  private postMessage(message: unknown): void {
+    if (this.isDisposed) return;
+    try {
+      this.panel.webview.postMessage(message);
+    } catch {
+      // Ignore if webview was disposed concurrently
+    }
   }
 
   public async sendData(): Promise<void> {
+    if (this.isDisposed) return;
     const snapshot = this.syncService.getLastSnapshot();
     const todaySummary = this.usageRepo.getTodaySummary();
     const weekSummary = this.usageRepo.getWeekSummary();
     const availableModels = await this.antigravityCollector.fetchAvailableModels();
+    if (this.isDisposed) return;
     const dailyUsage = this.usageRepo.getDailyUsage(30);
     const modelUsage = this.usageRepo.getModelUsage();
     const currentModel = this.antigravityCollector.getCurrentModel(modelUsage[0]?.model);
@@ -183,7 +201,7 @@ export class DashboardPanel {
       modelUsage
     });
 
-    this.panel.webview.postMessage({
+    this.postMessage({
       type: 'dashboardData',
       payload: {
         snapshot,
@@ -898,11 +916,13 @@ export class DashboardPanel {
   }
 
   public dispose(): void {
+    if (this.isDisposed) return;
+    this.isDisposed = true;
     DashboardPanel.currentPanel = undefined;
-    this.panel.dispose();
     while (this.disposables.length) {
       const d = this.disposables.pop();
       if (d) d.dispose();
     }
+    this.panel.dispose();
   }
 }
