@@ -59,7 +59,7 @@ export class SettingsService {
       },
       ai: {
         provider: config.get<'gemini' | 'openai' | 'claude' | 'ollama'>('ai.provider', 'gemini'),
-        model: config.get<string>('ai.model', 'gemini-1.5-flash'),
+        model: config.get<string>('ai.model', 'gemini-4-hydrogen-medium'),
         ollamaEndpoint: config.get<string>('ai.ollamaEndpoint', 'http://localhost:11434')
       }
     };

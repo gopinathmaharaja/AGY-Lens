@@ -13,6 +13,43 @@ import {
   CartesianGrid,
   Legend
 } from 'recharts';
+import {
+  Activity,
+  AlertTriangle,
+  Award,
+  BarChart3,
+  Check,
+  Code2,
+  Copy,
+  Cpu,
+  FileBarChart2,
+  Flame,
+  FolderSync,
+  Gauge,
+  Layers,
+  Lightbulb,
+  MessageSquare,
+  Monitor,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Star,
+  Target,
+  Terminal,
+  TrendingDown,
+  TrendingUp,
+  User,
+  Zap
+} from 'lucide-react';
+import {
+  CHART_AXIS_STROKE,
+  CHART_GRID_STROKE,
+  CHART_TOOLTIP_STYLE,
+  KpiCard,
+  ScorePill,
+  SectionHeader,
+  SourceBadge
+} from './components/ui';
 
 declare global {
   interface Window {
@@ -22,8 +59,10 @@ declare global {
 
 const vscode = typeof window.acquireVsCodeApi === 'function' ? window.acquireVsCodeApi() : null;
 
+type TabId = 'overview' | 'usage' | 'prompts' | 'conversations' | 'models' | 'sources' | 'profile' | 'report';
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'usage' | 'prompts' | 'conversations' | 'models' | 'sources' | 'profile' | 'report'>('overview');
+  const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [convSearchText, setConvSearchText] = useState('');
   const [convSourceFilter, setConvSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide'>('all');
   const [data, setData] = useState<any>(null);
@@ -58,29 +97,21 @@ export default function App() {
   }, []);
 
   const handleRefresh = () => {
-    if (vscode) {
-      vscode.postMessage({ command: 'refresh' });
-    }
+    if (vscode) vscode.postMessage({ command: 'refresh' });
   };
 
   const handleRescan = () => {
-    if (vscode) {
-      vscode.postMessage({ command: 'rescanAll' });
-    }
+    if (vscode) vscode.postMessage({ command: 'rescanAll' });
   };
 
   const handleAnalyzePrompt = () => {
     if (!coachInput.trim()) return;
-    if (vscode) {
-      vscode.postMessage({ command: 'analyzePrompt', prompt: coachInput });
-    }
+    if (vscode) vscode.postMessage({ command: 'analyzePrompt', prompt: coachInput });
   };
 
   const handleImprovePrompt = () => {
     if (!coachInput.trim()) return;
-    if (vscode) {
-      vscode.postMessage({ command: 'improvePrompt', prompt: coachInput });
-    }
+    if (vscode) vscode.postMessage({ command: 'improvePrompt', prompt: coachInput });
   };
 
   const handleCopyImproved = () => {
@@ -97,7 +128,9 @@ export default function App() {
   const snap = data?.snapshot || {};
   const today = data?.todaySummary || {};
   const week = data?.weekSummary || {};
-  const currentModel = data?.currentModel || snap.model || 'Gemini 3.8 Flash';
+  const currentModel = data?.currentModel || snap.model || 'Detecting...';
+  const availableModels = data?.availableModels || [];
+  const modelRecommendation = data?.modelRecommendation;
   const daily = (data?.dailyUsage || []).slice().reverse();
   const models = data?.modelUsage || [];
   const prompts = data?.recentPrompts || [];
@@ -133,232 +166,214 @@ export default function App() {
       return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
     });
 
+  const tabs: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Overview', icon: <Activity size={14} /> },
+    { id: 'usage', label: 'Usage & Tokens', icon: <BarChart3 size={14} /> },
+    { id: 'prompts', label: 'Prompt Coach', icon: <Sparkles size={14} /> },
+    { id: 'conversations', label: 'Conversations', icon: <MessageSquare size={14} /> },
+    { id: 'models', label: 'Models', icon: <Cpu size={14} /> },
+    { id: 'sources', label: 'Sources', icon: <Layers size={14} /> },
+    { id: 'profile', label: 'Profile', icon: <User size={14} /> },
+    { id: 'report', label: 'Weekly Report', icon: <FileBarChart2 size={14} /> }
+  ];
+
+  const contextPct = snap.contextPercentage || 0;
+  const contextGradient =
+    contextPct > 85
+      ? 'linear-gradient(90deg, #f59e0b, #fb7185)'
+      : contextPct > 65
+      ? 'linear-gradient(90deg, #38bdf8, #fbbf24)'
+      : 'linear-gradient(90deg, #38bdf8, #34d399)';
+
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto' }}>
+    <div className="agy-shell">
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, borderBottom: '1px solid var(--border)', paddingBottom: 16 }}>
-        <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, color: '#fff' }}>🚀 Antigravity Usage Intelligence</h1>
-          <p style={{ fontSize: 13, color: 'var(--subtext)' }}>
-            Personal AI Usage Analyst, Quota Monitor & Prompt Quality Coach
-          </p>
+      <header className="agy-header">
+        <div className="agy-brand">
+          <div className="agy-brand-mark">
+            <Sparkles size={18} />
+          </div>
+          <div>
+            <h1 className="agy-title">Antigravity Usage Intelligence</h1>
+            <p className="agy-subtitle">Local-first AI usage analyst, context monitor &amp; prompt coach</p>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <span style={{ fontSize: 12, padding: '4px 10px', borderRadius: 12, background: 'rgba(137, 180, 250, 0.15)', color: '#89b4fa', fontWeight: 600 }}>
-            {snap.model || 'Gemini 3.8 Flash (High)'}
-          </span>
-          <button
-            onClick={handleRefresh}
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span
+            className="agy-badge"
             style={{
-              background: 'var(--primary)',
-              color: 'var(--primary-fg)',
-              border: 'none',
-              padding: '8px 16px',
-              borderRadius: 6,
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: 13
+              background: 'rgba(56, 189, 248, 0.14)',
+              color: 'var(--accent-cyan)',
+              border: '1px solid rgba(56, 189, 248, 0.3)',
+              padding: '5px 11px',
+              fontSize: 12
             }}
           >
+            <Cpu size={12} />
+            {snap.model || currentModel}
+          </span>
+          <button onClick={handleRefresh} className="agy-btn agy-btn-primary">
+            <RefreshCw size={13} />
             Live Sync
           </button>
-          <button
-            onClick={handleRescan}
-            style={{
-              background: 'var(--card-bg)',
-              color: 'var(--text)',
-              border: '1px solid var(--border)',
-              padding: '8px 16px',
-              borderRadius: 6,
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: 13
-            }}
-          >
+          <button onClick={handleRescan} className="agy-btn">
+            <FolderSync size={13} />
             Rescan All History
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Tabs */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 24, borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>
-        {[
-          { id: 'overview', label: 'Overview' },
-          { id: 'usage', label: 'Usage & Tokens' },
-          { id: 'prompts', label: 'Prompt Coach' },
-          { id: 'conversations', label: 'Conversations' },
-          { id: 'models', label: 'Models' },
-          { id: 'sources', label: 'Source Comparison' },
-          { id: 'profile', label: 'Personal Profile' },
-          { id: 'report', label: 'Weekly Report' }
-        ].map((tab) => (
+      {/* Navigation Tabs */}
+      <nav className="agy-tabs">
+        {tabs.map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveTab(tab.id as any)}
-            style={{
-              padding: '6px 14px',
-              borderRadius: 6,
-              border: activeTab === tab.id ? '1px solid var(--border)' : '1px solid transparent',
-              background: activeTab === tab.id ? 'var(--card-bg)' : 'transparent',
-              color: activeTab === tab.id ? '#fff' : 'var(--subtext)',
-              cursor: 'pointer',
-              fontSize: 13,
-              fontWeight: 500
-            }}
+            onClick={() => setActiveTab(tab.id)}
+            className={`agy-tab ${activeTab === tab.id ? 'active' : ''}`}
           >
+            {tab.icon}
             {tab.label}
           </button>
         ))}
-      </div>
+      </nav>
 
       {/* TAB: OVERVIEW */}
       {activeTab === 'overview' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Current Model</div>
-              <div style={{ fontSize: 18, fontWeight: 700, margin: '8px 0', color: '#fff', wordBreak: 'break-word' }}>
-                {currentModel}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--accent)' }}>Runtime: {snap.agentState || 'IDLE'}</div>
-            </div>
-
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Today's Tokens</div>
-              <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#89b4fa' }}>
-                {(today.tokens || 0).toLocaleString()}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                Across {today.requests || 0} user {today.requests === 1 ? 'prompt' : 'prompts'}
-              </div>
-            </div>
-
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Today's Requests</div>
-              <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#a6e3a1' }}>
-                {today.requests || 0}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                Avg {today.requests > 0 ? Math.round((today.tokens || 0) / today.requests).toLocaleString() : 0} tk/prompt
-              </div>
-            </div>
-
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>This Week</div>
-              <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#cba6f7' }}>
-                {(week.tokens || 0).toLocaleString()}
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                {week.requests || 0} prompts past 7 days
-              </div>
-            </div>
-
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Avg Prompt Quality</div>
-              <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#f9e2af' }}>
-                {data?.avgScore || 0}/100
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Across 7 transparent dimensions</div>
-            </div>
-
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Remaining Quota</div>
-              <div style={{ fontSize: 18, fontWeight: 700, margin: '8px 0', color: 'var(--subtext)' }}>
-                Unavailable
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--subtext)' }}>
-                Not exposed locally by Antigravity
-              </div>
-            </div>
+          <div className="agy-kpi-grid">
+            <KpiCard
+              label="Current Model"
+              value={<span style={{ fontSize: 16, color: 'var(--text-primary)' }}>{currentModel}</span>}
+              sublabel={<span style={{ color: 'var(--accent-emerald)' }}>Runtime: {snap.agentState || 'IDLE'}</span>}
+              accentColor="#38bdf8"
+              icon={<Cpu size={15} />}
+            />
+            <KpiCard
+              label="Today's Tokens"
+              value={(today.tokens || 0).toLocaleString()}
+              sublabel={`Across ${today.requests || 0} user ${today.requests === 1 ? 'prompt' : 'prompts'}`}
+              accentColor="#38bdf8"
+              icon={<Zap size={15} />}
+            />
+            <KpiCard
+              label="Today's Requests"
+              value={today.requests || 0}
+              sublabel={`Avg ${today.requests > 0 ? Math.round((today.tokens || 0) / today.requests).toLocaleString() : 0} tk/prompt`}
+              accentColor="#34d399"
+              icon={<Activity size={15} />}
+            />
+            <KpiCard
+              label="This Week"
+              value={(week.tokens || 0).toLocaleString()}
+              sublabel={`${week.requests || 0} prompts past 7 days`}
+              accentColor="#a78bfa"
+              icon={<BarChart3 size={15} />}
+            />
+            <KpiCard
+              label="Avg Prompt Quality"
+              value={`${data?.avgScore || 0}/100`}
+              sublabel="Across 7 transparent dimensions"
+              accentColor="#fbbf24"
+              icon={<Award size={15} />}
+            />
+            <KpiCard
+              label="Remaining Quota"
+              value={<span style={{ fontSize: 16, color: 'var(--text-secondary)' }}>Unavailable</span>}
+              sublabel="Not exposed locally by Antigravity"
+              accentColor="#64748b"
+              icon={<Gauge size={15} />}
+            />
           </div>
 
           {/* Context Window Usage */}
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>Active Context Window Usage</span>
-              <span style={{ fontSize: 13, color: 'var(--accent)' }}>{snap.contextPercentage || 0}%</span>
+          <div className="agy-card" style={{ marginBottom: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>Active Context Window Usage</span>
+              <span className="tabular-nums" style={{ fontSize: 13, fontWeight: 700, color: contextPct > 85 ? 'var(--accent-rose)' : 'var(--accent-emerald)' }}>
+                {contextPct}%
+              </span>
             </div>
-            <div style={{ background: 'var(--border)', height: 10, borderRadius: 5, overflow: 'hidden' }}>
-              <div
-                style={{
-                  height: '100%',
-                  background: (snap.contextPercentage || 0) > 85 ? 'var(--danger)' : 'var(--primary)',
-                  width: `${snap.contextPercentage || 0}%`,
-                  transition: 'width 0.3s'
-                }}
-              />
+            <div className="agy-progress-track" style={{ height: 10 }}>
+              <div className="agy-progress-fill" style={{ width: `${contextPct}%`, background: contextGradient }} />
             </div>
-            <div style={{ fontSize: 12, color: 'var(--subtext)', marginTop: 6 }}>
-              {((snap.contextTokens || 0) / 1000).toFixed(1)}k tokens used of {(snap.contextWindow / 1000).toFixed(0)}k token window limit
+            <div className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8 }}>
+              {((snap.contextTokens || 0) / 1000).toFixed(1)}k tokens used of {((snap.contextWindow || 1000000) / 1000).toFixed(0)}k token window limit
             </div>
           </div>
 
           {/* 7-Day Usage Chart */}
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 16 }}>Daily Token Activity (Last 7 Days)</div>
-            <div style={{ height: 220, width: '100%' }}>
+          <div className="agy-card" style={{ marginBottom: 20 }}>
+            <SectionHeader title="Daily Token Activity" subtitle="Last 7 days of combined input and output token burn" icon={<TrendingUp size={15} />} />
+            <div style={{ height: 230, width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={daily.length > 0 ? daily : [{ date: 'Today', totalTokens: 12000 }]}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                  <XAxis dataKey="date" stroke="#a6adc8" fontSize={11} />
-                  <YAxis stroke="#a6adc8" fontSize={11} />
-                  <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
-                  <Area type="monotone" dataKey="totalTokens" stroke="#89b4fa" fill="#89b4fa" fillOpacity={0.2} name="Total Tokens" />
+                <AreaChart data={daily.length > 0 ? daily : [{ date: 'Today', totalTokens: 0 }]}>
+                  <defs>
+                    <linearGradient id="overviewCyanGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.38} />
+                      <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                  <YAxis stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                  <Area type="monotone" dataKey="totalTokens" stroke="#38bdf8" strokeWidth={2.2} fill="url(#overviewCyanGrad)" name="Total Tokens" />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           </div>
 
           {/* Recent Sessions Table */}
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 12 }}>Recent Conversation Sessions</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Source</th>
-                  <th style={{ padding: '8px 10px' }}>Conversation ID</th>
-                  <th style={{ padding: '8px 10px' }}>Model</th>
-                  <th style={{ padding: '8px 10px' }}>Turns</th>
-                  <th style={{ padding: '8px 10px' }}>Est. Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>State</th>
-                  <th style={{ padding: '8px 10px' }}>Started</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sessions.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 16, textAlign: 'center', color: 'var(--subtext)' }}>No sessions recorded yet</td></tr>
-                ) : (
-                  sessions.slice(0, 10).map((s: any) => {
-                    const srcBadge = s.source === 'ide' ? '💻 IDE' : s.source === 'app' ? '🖥️ App' : '📟 CLI';
-                    const srcBg = s.source === 'ide' ? 'rgba(137, 180, 250, 0.2)' : s.source === 'app' ? 'rgba(166, 227, 161, 0.2)' : 'rgba(249, 226, 175, 0.2)';
-                    const srcColor = s.source === 'ide' ? '#89b4fa' : s.source === 'app' ? '#a6e3a1' : '#f9e2af';
-                    const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
-
-                    return (
-                      <tr key={s.conversation_id} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 4, background: srcBg, color: srcColor, fontSize: 11, fontWeight: 600 }}>
-                            {srcBadge}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px', fontFamily: 'monospace' }}>{s.conversation_id.slice(0, 14)}...</td>
-                        <td style={{ padding: '8px 10px' }}>{s.model || 'Gemini'}</td>
-                        <td style={{ padding: '8px 10px' }}>{s.step_count}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: 600, color: totalTokens > 30000 ? '#f9e2af' : 'var(--text)' }}>
-                          {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, background: s.agent_state === 'RUNNING' ? 'rgba(166, 227, 161, 0.2)' : 'rgba(137, 180, 250, 0.2)', color: s.agent_state === 'RUNNING' ? '#a6e3a1' : '#89b4fa' }}>
-                            {s.agent_state}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px', color: 'var(--subtext)' }}>{s.started_at ? s.started_at.slice(0, 16).replace('T', ' ') : '--'}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+          <div className="agy-card">
+            <SectionHeader title="Recent Conversation Sessions" subtitle="Latest synced runs across CLI, Desktop App, and IDE" icon={<MessageSquare size={15} />} />
+            <div className="agy-table-wrap">
+              <table className="agy-table">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Conversation ID</th>
+                    <th>Model</th>
+                    <th>Turns</th>
+                    <th>Est. Tokens</th>
+                    <th>State</th>
+                    <th>Started</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.length === 0 ? (
+                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No sessions recorded yet</td></tr>
+                  ) : (
+                    sessions.slice(0, 10).map((s: any) => {
+                      const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
+                      const isRunning = s.agent_state === 'RUNNING';
+                      return (
+                        <tr key={s.conversation_id}>
+                          <td><SourceBadge source={s.source} /></td>
+                          <td><code>{s.conversation_id.slice(0, 14)}...</code></td>
+                          <td style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{s.model || 'Unknown'}</td>
+                          <td>{s.step_count}</td>
+                          <td style={{ fontWeight: 600, color: totalTokens > 30000 ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                            {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
+                          </td>
+                          <td>
+                            <span
+                              className="agy-badge"
+                              style={{
+                                background: isRunning ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.14)',
+                                color: isRunning ? 'var(--accent-emerald)' : 'var(--accent-cyan)'
+                              }}
+                            >
+                              {s.agent_state}
+                            </span>
+                          </td>
+                          <td style={{ color: 'var(--text-secondary)' }}>{s.started_at ? s.started_at.slice(0, 16).replace('T', ' ') : '--'}</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -375,110 +390,81 @@ export default function App() {
 
         return (
           <div>
-            {/* Summary Stat Cards */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Total Tokens (30 Days)</div>
-                <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#fff' }}>
-                  {totalDailyTokens.toLocaleString()}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--accent)' }}>Across {totalRequests.toLocaleString()} prompts</div>
-              </div>
-
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Input Tokens</div>
-                <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#89b4fa' }}>
-                  {totalInputTokens.toLocaleString()}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>{inputPct}% of total consumption</div>
-              </div>
-
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Output Tokens</div>
-                <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#a6e3a1' }}>
-                  {totalOutputTokens.toLocaleString()}
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>{outputPct}% of total consumption</div>
-              </div>
-
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Avg Cost / Prompt</div>
-                <div style={{ fontSize: 24, fontWeight: 700, margin: '8px 0', color: '#f9e2af' }}>
-                  {avgCostPerPrompt.toLocaleString()} tk
-                </div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Input + model generation</div>
-              </div>
+            <div className="agy-kpi-grid">
+              <KpiCard label="Total Tokens (30 Days)" value={<span style={{ color: 'var(--text-primary)' }}>{totalDailyTokens.toLocaleString()}</span>} sublabel={`Across ${totalRequests.toLocaleString()} prompts`} accentColor="#38bdf8" />
+              <KpiCard label="Input Tokens" value={totalInputTokens.toLocaleString()} sublabel={`${inputPct}% of total consumption`} accentColor="#38bdf8" />
+              <KpiCard label="Output Tokens" value={totalOutputTokens.toLocaleString()} sublabel={`${outputPct}% of total consumption`} accentColor="#34d399" />
+              <KpiCard label="Avg Cost / Prompt" value={`${avgCostPerPrompt.toLocaleString()} tk`} sublabel="Input + model generation" accentColor="#fbbf24" />
             </div>
 
-            {/* Chart 1: Daily Token Activity & Cost Per Prompt Trend */}
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: '#fff' }}>Daily Token Volume & Cost Per Prompt Trend</div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Blue: Total Tokens (Left) | Yellow: Avg Cost/Prompt (Right)</div>
-              </div>
+            <div className="agy-card" style={{ marginBottom: 20 }}>
+              <SectionHeader
+                title="Daily Token Volume & Cost Per Prompt Trend"
+                subtitle="Cyan: Total Tokens (Left) • Amber: Avg Cost/Prompt (Right)"
+                icon={<TrendingUp size={15} />}
+              />
               <div style={{ height: 260, width: '100%' }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <AreaChart data={daily.length > 0 ? daily : [{ date: 'Today', totalTokens: 0, avgTokensPerRequest: 0 }]}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                    <XAxis dataKey="date" stroke="#a6adc8" fontSize={11} />
-                    <YAxis yAxisId="left" stroke="#89b4fa" fontSize={11} />
-                    <YAxis yAxisId="right" orientation="right" stroke="#f9e2af" fontSize={11} />
-                    <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
+                    <defs>
+                      <linearGradient id="usageTotalGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
+                        <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="left" stroke="#38bdf8" fontSize={11} axisLine={false} tickLine={false} />
+                    <YAxis yAxisId="right" orientation="right" stroke="#fbbf24" fontSize={11} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                     <Legend />
-                    <Area yAxisId="left" type="monotone" dataKey="totalTokens" stroke="#89b4fa" fill="#89b4fa" fillOpacity={0.2} name="Total Tokens" />
-                    <Line yAxisId="right" type="monotone" dataKey="avgTokensPerRequest" stroke="#f9e2af" strokeWidth={2} dot={false} name="Avg Cost/Prompt" />
+                    <Area yAxisId="left" type="monotone" dataKey="totalTokens" stroke="#38bdf8" strokeWidth={2} fill="url(#usageTotalGrad)" name="Total Tokens" />
+                    <Line yAxisId="right" type="monotone" dataKey="avgTokensPerRequest" stroke="#fbbf24" strokeWidth={2.2} dot={false} name="Avg Cost/Prompt" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* Chart 2: Input vs Output Token Distribution */}
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 16 }}>Input vs Output Token Distribution (Daily)</div>
+            <div className="agy-card" style={{ marginBottom: 20 }}>
+              <SectionHeader title="Input vs Output Token Distribution (Daily)" icon={<BarChart3 size={15} />} />
               <div style={{ height: 260, width: '100%' }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={daily}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                    <XAxis dataKey="date" stroke="#a6adc8" fontSize={11} />
-                    <YAxis stroke="#a6adc8" fontSize={11} />
-                    <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                    <YAxis stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                     <Legend />
-                    <Bar dataKey="inputTokens" fill="#89b4fa" name="Input Tokens" stackId="a" />
-                    <Bar dataKey="outputTokens" fill="#a6e3a1" name="Output Tokens" stackId="a" />
+                    <Bar dataKey="inputTokens" fill="#38bdf8" name="Input Tokens" stackId="a" radius={[0, 0, 0, 0]} />
+                    <Bar dataKey="outputTokens" fill="#34d399" name="Output Tokens" stackId="a" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             </div>
 
-            {/* 2-Column Grid: Source & Category Breakdown */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, marginBottom: 24 }}>
-              {/* Tokens by Source */}
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 12 }}>
-                  Tokens by Source (CLI vs Desktop App vs IDE)
-                </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 18, marginBottom: 20 }}>
+              <div className="agy-card">
+                <SectionHeader title="Tokens by Source" subtitle="CLI vs Desktop App vs IDE" icon={<Layers size={15} />} />
                 {usageBySource.length === 0 ? (
-                  <p style={{ color: 'var(--subtext)', fontSize: 13 }}>No source data recorded yet</p>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No source data recorded yet</p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {usageBySource.map((s: any) => {
                       const totalAll = usageBySource.reduce((sum: number, item: any) => sum + (item.totalTokens || 0), 0);
                       const pct = totalAll > 0 ? Math.round(((s.totalTokens || 0) / totalAll) * 100) : 0;
-                      const icon = s.source === 'ide' ? '💻 IDE' : s.source === 'app' ? '🖥️ Desktop App' : '📟 Terminal CLI';
-                      const color = s.source === 'ide' ? '#89b4fa' : s.source === 'app' ? '#a6e3a1' : '#f9e2af';
-
+                      const color = s.source === 'ide' ? '#38bdf8' : s.source === 'app' ? '#34d399' : '#fbbf24';
                       return (
-                        <div key={s.source} style={{ padding: 10, background: 'var(--bg)', borderRadius: 6, border: '1px solid var(--border)' }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                            <span style={{ fontWeight: 600, color, fontSize: 13 }}>{icon}</span>
-                            <span style={{ fontSize: 12, fontWeight: 600, color: '#fff' }}>
+                        <div key={s.source} className="agy-card-nested">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                            <SourceBadge source={s.source} />
+                            <span className="tabular-nums" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                               {(s.totalTokens || 0).toLocaleString()} tk ({pct}%)
                             </span>
                           </div>
-                          <div style={{ background: 'var(--border)', height: 6, borderRadius: 3, overflow: 'hidden', marginBottom: 6 }}>
-                            <div style={{ height: '100%', width: `${pct}%`, background: color }} />
+                          <div className="agy-progress-track" style={{ height: 6, marginBottom: 8 }}>
+                            <div className="agy-progress-fill" style={{ width: `${pct}%`, background: color }} />
                           </div>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--subtext)' }}>
+                          <div className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)' }}>
                             <span>{s.promptCount} prompts</span>
                             <span>In: {(s.inputTokens || 0).toLocaleString()} | Out: {(s.outputTokens || 0).toLocaleString()}</span>
                           </div>
@@ -489,31 +475,27 @@ export default function App() {
                 )}
               </div>
 
-              {/* Tokens by Category */}
-              <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 12 }}>
-                  Token Consumption by Task Category
-                </div>
+              <div className="agy-card">
+                <SectionHeader title="Token Consumption by Task Category" icon={<Target size={15} />} />
                 {tokensByCategory.length === 0 ? (
-                  <p style={{ color: 'var(--subtext)', fontSize: 13 }}>No category metrics available yet</p>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No category metrics available yet</p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                     {tokensByCategory.slice(0, 6).map((cat: any) => {
                       const maxCatTokens = Math.max(...tokensByCategory.map((c: any) => c.totalTokens || 0), 1);
                       const barWidth = Math.round(((cat.totalTokens || 0) / maxCatTokens) * 100);
-
                       return (
-                        <div key={cat.category} style={{ fontSize: 13 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
-                            <span style={{ fontWeight: 500, color: '#fff' }}>{cat.category}</span>
-                            <span style={{ color: 'var(--accent)', fontWeight: 600 }}>
+                        <div key={cat.category}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12.5 }}>
+                            <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{cat.category}</span>
+                            <span className="tabular-nums" style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
                               {(cat.totalTokens || 0).toLocaleString()} tk
                             </span>
                           </div>
-                          <div style={{ background: 'var(--border)', height: 6, borderRadius: 3, overflow: 'hidden', marginBottom: 2 }}>
-                            <div style={{ height: '100%', width: `${barWidth}%`, background: '#89b4fa' }} />
+                          <div className="agy-progress-track" style={{ height: 6, marginBottom: 3 }}>
+                            <div className="agy-progress-fill" style={{ width: `${barWidth}%`, background: 'linear-gradient(90deg, #38bdf8, #818cf8)' }} />
                           </div>
-                          <div style={{ fontSize: 11, color: 'var(--subtext)' }}>
+                          <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                             {cat.promptCount} prompt(s) • Avg {cat.promptCount > 0 ? Math.round(cat.totalTokens / cat.promptCount).toLocaleString() : 0} tk/prompt
                           </div>
                         </div>
@@ -524,50 +506,38 @@ export default function App() {
               </div>
             </div>
 
-            {/* Daily Metrics Breakdown Table */}
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 12 }}>Daily Metrics Breakdown</div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead>
-                  <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                    <th style={{ padding: '8px 10px' }}>Date</th>
-                    <th style={{ padding: '8px 10px' }}>Prompts</th>
-                    <th style={{ padding: '8px 10px' }}>Input Tokens</th>
-                    <th style={{ padding: '8px 10px' }}>Output Tokens</th>
-                    <th style={{ padding: '8px 10px' }}>Total Tokens</th>
-                    <th style={{ padding: '8px 10px' }}>Avg Cost/Prompt</th>
-                    <th style={{ padding: '8px 10px' }}>Avg Quality</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {daily.map((d: any) => (
-                    <tr key={d.date} style={{ borderBottom: '1px solid var(--border)' }}>
-                      <td style={{ padding: '8px 10px', fontWeight: 600 }}>{d.date}</td>
-                      <td style={{ padding: '8px 10px' }}>{d.requestCount}</td>
-                      <td style={{ padding: '8px 10px' }}>{d.inputTokens.toLocaleString()}</td>
-                      <td style={{ padding: '8px 10px' }}>{d.outputTokens.toLocaleString()}</td>
-                      <td style={{ padding: '8px 10px', color: '#89b4fa', fontWeight: 600 }}>{d.totalTokens.toLocaleString()}</td>
-                      <td style={{ padding: '8px 10px', color: '#f9e2af', fontWeight: 500 }}>
-                        {d.avgTokensPerRequest ? `${d.avgTokensPerRequest.toLocaleString()} tk` : '--'}
-                      </td>
-                      <td style={{ padding: '8px 10px' }}>
-                        {d.avgPromptScore ? (
-                          <span style={{
-                            padding: '2px 8px',
-                            borderRadius: 10,
-                            fontSize: 11,
-                            fontWeight: 600,
-                            background: d.avgPromptScore >= 75 ? 'rgba(166, 227, 161, 0.2)' : d.avgPromptScore >= 50 ? 'rgba(249, 226, 175, 0.2)' : 'rgba(243, 139, 168, 0.2)',
-                            color: d.avgPromptScore >= 75 ? '#a6e3a1' : d.avgPromptScore >= 50 ? '#f9e2af' : '#f38ba8'
-                          }}>
-                            {d.avgPromptScore}/100
-                          </span>
-                        ) : '--'}
-                      </td>
+            <div className="agy-card">
+              <SectionHeader title="Daily Metrics Breakdown" icon={<FileBarChart2 size={15} />} />
+              <div className="agy-table-wrap">
+                <table className="agy-table">
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>Prompts</th>
+                      <th>Input Tokens</th>
+                      <th>Output Tokens</th>
+                      <th>Total Tokens</th>
+                      <th>Avg Cost/Prompt</th>
+                      <th>Avg Quality</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {daily.map((d: any) => (
+                      <tr key={d.date}>
+                        <td style={{ fontWeight: 600 }}>{d.date}</td>
+                        <td>{d.requestCount}</td>
+                        <td>{d.inputTokens.toLocaleString()}</td>
+                        <td>{d.outputTokens.toLocaleString()}</td>
+                        <td style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>{d.totalTokens.toLocaleString()}</td>
+                        <td style={{ color: 'var(--accent-amber)', fontWeight: 500 }}>
+                          {d.avgTokensPerRequest ? `${d.avgTokensPerRequest.toLocaleString()} tk` : '--'}
+                        </td>
+                        <td>{d.avgPromptScore ? <ScorePill score={d.avgPromptScore} /> : '--'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         );
@@ -576,91 +546,57 @@ export default function App() {
       {/* TAB: PROMPT COACH */}
       {activeTab === 'prompts' && (
         <div>
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 20, marginBottom: 24 }}>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 6 }}>
-              Interactive Prompt Quality Sandbox
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--subtext)', marginBottom: 12 }}>
-              Score your prompt against 7 transparent dimensions: Clarity, Context, Requirements, Constraints, Expected Output, Acceptance Criteria, and Scope.
-            </p>
+          <div className="agy-card" style={{ marginBottom: 20 }}>
+            <SectionHeader
+              title="Interactive Prompt Quality Sandbox"
+              subtitle="Score prompts against 7 deterministic dimensions: Clarity, Context, Requirements, Constraints, Expected Output, Acceptance Criteria, and Scope"
+              icon={<Sparkles size={15} />}
+            />
             <textarea
+              className="agy-textarea"
               value={coachInput}
               onChange={(e) => setCoachInput(e.target.value)}
               placeholder="e.g. Implement a caching layer for the user profile service in Node.js using Redis. Preserve existing contracts and add unit tests."
-              style={{
-                width: '100%',
-                minHeight: 100,
-                background: 'var(--bg)',
-                border: '1px solid var(--border)',
-                borderRadius: 6,
-                padding: 12,
-                color: 'var(--text)',
-                fontSize: 13,
-                resize: 'vertical'
-              }}
+              style={{ minHeight: 100 }}
             />
-            <div style={{ display: 'flex', gap: 12, marginTop: 12 }}>
-              <button
-                onClick={handleAnalyzePrompt}
-                style={{
-                  background: 'var(--primary)',
-                  color: 'var(--primary-fg)',
-                  border: 'none',
-                  padding: '8px 18px',
-                  borderRadius: 6,
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: 13
-                }}
-              >
+            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+              <button onClick={handleAnalyzePrompt} className="agy-btn agy-btn-primary">
+                <Gauge size={13} />
                 Score Prompt
               </button>
-              <button
-                onClick={handleImprovePrompt}
-                style={{
-                  background: 'transparent',
-                  color: 'var(--text)',
-                  border: '1px solid var(--border)',
-                  padding: '8px 18px',
-                  borderRadius: 6,
-                  cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: 13
-                }}
-              >
+              <button onClick={handleImprovePrompt} className="agy-btn">
+                <Zap size={13} />
                 Auto-Improve Structure
               </button>
             </div>
 
             {coachAnalysis && (
-              <div style={{ marginTop: 20, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
+              <div style={{ marginTop: 20, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                  <div style={{ fontSize: 22, fontWeight: 700, color: coachAnalysis.score >= 80 ? '#a6e3a1' : coachAnalysis.score >= 50 ? '#f9e2af' : '#f38ba8' }}>
+                  <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, color: coachAnalysis.score >= 80 ? 'var(--accent-emerald)' : coachAnalysis.score >= 50 ? 'var(--accent-amber)' : 'var(--accent-rose)' }}>
                     Quality Score: {coachAnalysis.score} / 100
                   </div>
-                  <span style={{ padding: '3px 10px', borderRadius: 12, background: 'rgba(203, 166, 247, 0.2)', color: '#cba6f7', fontSize: 12, fontWeight: 600 }}>
+                  <span className="agy-badge" style={{ background: 'rgba(167, 139, 250, 0.16)', color: 'var(--accent-violet)' }}>
                     Category: {coachAnalysis.category}
                   </span>
                 </div>
 
-                {/* Dimension pills */}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
                   {Object.entries(coachAnalysis.dimensionScores || {}).map(([dim, val]: any) => (
-                    <div key={dim} style={{ background: 'var(--bg)', border: '1px solid var(--border)', padding: '4px 10px', borderRadius: 6, fontSize: 12 }}>
-                      <span style={{ color: 'var(--subtext)', textTransform: 'capitalize' }}>{dim}: </span>
-                      <strong style={{ color: '#fff' }}>{val}</strong>
+                    <div key={dim} className="agy-card-nested" style={{ padding: '6px 10px', fontSize: 12 }}>
+                      <span style={{ color: 'var(--text-secondary)', textTransform: 'capitalize' }}>{dim}: </span>
+                      <strong className="tabular-nums" style={{ color: 'var(--text-primary)' }}>{val}</strong>
                     </div>
                   ))}
                 </div>
 
                 {coachAnalysis.missingItems?.length > 0 && (
-                  <div style={{ color: 'var(--danger)', fontSize: 13, marginBottom: 8 }}>
+                  <div style={{ color: 'var(--accent-rose)', fontSize: 12.5, marginBottom: 6 }}>
                     <strong>Missing Elements: </strong> {coachAnalysis.missingItems.join(', ')}
                   </div>
                 )}
-
                 {coachAnalysis.strengths?.length > 0 && (
-                  <div style={{ color: 'var(--accent)', fontSize: 13, marginBottom: 8 }}>
+                  <div style={{ color: 'var(--accent-emerald)', fontSize: 12.5 }}>
                     <strong>Identified Strengths: </strong> {coachAnalysis.strengths.join(', ')}
                   </div>
                 )}
@@ -668,205 +604,139 @@ export default function App() {
             )}
 
             {coachImproved && (
-              <div style={{ marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--accent)', marginBottom: 6 }}>
-                  Improved Battle-Tested Prompt:
+              <div style={{ marginTop: 16, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
+                <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--accent-emerald)', marginBottom: 8 }}>
+                  Improved Structured Prompt
                 </div>
-                <textarea
-                  readOnly
-                  value={coachImproved}
-                  style={{
-                    width: '100%',
-                    minHeight: 140,
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: 12,
-                    color: 'var(--text)',
-                    fontSize: 13,
-                    fontFamily: 'monospace'
-                  }}
-                />
-                <button
-                  onClick={handleCopyImproved}
-                  style={{
-                    marginTop: 8,
-                    background: copied ? 'var(--accent)' : 'var(--card-bg)',
-                    color: copied ? '#11111b' : 'var(--text)',
-                    border: '1px solid var(--border)',
-                    padding: '6px 14px',
-                    borderRadius: 6,
-                    cursor: 'pointer',
-                    fontSize: 12,
-                    fontWeight: 600
-                  }}
-                >
-                  {copied ? 'Copied to Clipboard!' : 'Copy to Clipboard'}
+                <textarea readOnly value={coachImproved} className="agy-textarea" style={{ minHeight: 140, fontFamily: 'monospace' }} />
+                <button onClick={handleCopyImproved} className="agy-btn" style={{ marginTop: 8 }}>
+                  {copied ? <Check size={13} color="#34d399" /> : <Copy size={13} />}
+                  {copied ? 'Copied to Clipboard' : 'Copy to Clipboard'}
                 </button>
               </div>
             )}
           </div>
 
-          {/* Historical prompts */}
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-              <div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Unified Prompt History & Token Cost</div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                  Aggregated from CLI, Desktop App, and VS Code IDE with granular token breakdown
+          <div className="agy-card">
+            <SectionHeader
+              title="Unified Prompt History & Token Cost"
+              subtitle="Aggregated from CLI, Desktop App, and VS Code IDE"
+              icon={<Search size={15} />}
+              right={
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    className="agy-input"
+                    placeholder="Search prompts or missing elements..."
+                    value={promptSearchText}
+                    onChange={(e) => setPromptSearchText(e.target.value)}
+                    style={{ minWidth: 210 }}
+                  />
+                  <select className="agy-select" value={promptSourceFilter} onChange={(e: any) => setPromptSourceFilter(e.target.value)}>
+                    <option value="all">All Sources</option>
+                    <option value="cli">CLI</option>
+                    <option value="app">Desktop App</option>
+                    <option value="ide">IDE</option>
+                  </select>
+                  <select className="agy-select" value={promptCategoryFilter} onChange={(e: any) => setPromptCategoryFilter(e.target.value)}>
+                    <option value="all">All Categories</option>
+                    {Array.from(new Set(prompts.map((p: any) => p.category).filter(Boolean))).map((cat: any) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                  <select className="agy-select" value={promptSortBy} onChange={(e: any) => setPromptSortBy(e.target.value)}>
+                    <option value="timestamp">Newest First</option>
+                    <option value="tokens">Highest Tokens</option>
+                    <option value="score">Highest Score</option>
+                  </select>
                 </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  placeholder="Search prompts or missing elements..."
-                  value={promptSearchText}
-                  onChange={(e) => setPromptSearchText(e.target.value)}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '6px 12px',
-                    color: 'var(--text)',
-                    fontSize: 12,
-                    minWidth: 220
-                  }}
-                />
-                <select
-                  value={promptSourceFilter}
-                  onChange={(e: any) => setPromptSourceFilter(e.target.value)}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '6px 10px',
-                    color: 'var(--text)',
-                    fontSize: 12
-                  }}
-                >
-                  <option value="all">All Sources</option>
-                  <option value="cli">📟 CLI</option>
-                  <option value="app">🖥️ Desktop App</option>
-                  <option value="ide">💻 IDE</option>
-                </select>
-                <select
-                  value={promptSortBy}
-                  onChange={(e: any) => setPromptSortBy(e.target.value)}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '6px 10px',
-                    color: 'var(--text)',
-                    fontSize: 12
-                  }}
-                >
-                  <option value="timestamp">Newest First</option>
-                  <option value="tokens">Highest Tokens</option>
-                  <option value="score">Highest Score</option>
-                </select>
-              </div>
-            </div>
+              }
+            />
 
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Source</th>
-                  <th style={{ padding: '8px 10px' }}>Prompt</th>
-                  <th style={{ padding: '8px 10px' }}>Category</th>
-                  <th style={{ padding: '8px 10px' }}>Est. Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>Score</th>
-                  <th style={{ padding: '8px 10px' }}>Missing</th>
-                  <th style={{ padding: '8px 10px' }}>Time</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPrompts.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 16, textAlign: 'center', color: 'var(--subtext)' }}>No matching prompts found</td></tr>
-                ) : (
-                  filteredPrompts.map((p: any, idx: number) => {
-                    const isExpanded = expandedPromptIdx === idx;
-                    const scoreColor = p.prompt_score >= 80 ? '#a6e3a1' : p.prompt_score >= 50 ? '#f9e2af' : '#f38ba8';
-                    const srcBadge = p.source === 'ide' ? '💻 IDE' : p.source === 'app' ? '🖥️ App' : '📟 CLI';
-                    const srcBg = p.source === 'ide' ? 'rgba(137, 180, 250, 0.2)' : p.source === 'app' ? 'rgba(166, 227, 161, 0.2)' : 'rgba(249, 226, 175, 0.2)';
-                    const srcColor = p.source === 'ide' ? '#89b4fa' : p.source === 'app' ? '#a6e3a1' : '#f9e2af';
-                    const inputTk = p.estimated_input_tokens || 0;
-                    const outputTk = p.estimated_output_tokens || 0;
-                    const totalTk = inputTk + outputTk;
-                    const isExpensive = totalTk >= 30000;
+            <div className="agy-table-wrap">
+              <table className="agy-table">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Prompt</th>
+                    <th>Category</th>
+                    <th>Est. Tokens</th>
+                    <th>Score</th>
+                    <th>Missing</th>
+                    <th>Time</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredPrompts.length === 0 ? (
+                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching prompts found</td></tr>
+                  ) : (
+                    filteredPrompts.map((p: any, idx: number) => {
+                      const isExpanded = expandedPromptIdx === idx;
+                      const inputTk = p.estimated_input_tokens || 0;
+                      const outputTk = p.estimated_output_tokens || 0;
+                      const totalTk = inputTk + outputTk;
+                      const isExpensive = totalTk >= 30000;
+                      const isQuickWin = (p.constraints_score === 0 || p.acceptance_criteria_score === 0 || p.expected_output_score === 0) && p.prompt_score < 80;
 
-                    return (
-                      <React.Fragment key={idx}>
-                        <tr
-                          onClick={() => setExpandedPromptIdx(isExpanded ? null : idx)}
-                          style={{
-                            borderBottom: '1px solid var(--border)',
-                            cursor: 'pointer',
-                            background: isExpanded ? 'rgba(255, 255, 255, 0.03)' : 'transparent'
-                          }}
-                        >
-                          <td style={{ padding: '8px 10px' }}>
-                            <span style={{ padding: '2px 8px', borderRadius: 4, background: srcBg, color: srcColor, fontSize: 11, fontWeight: 600 }}>
-                              {srcBadge}
-                            </span>
-                          </td>
-                          <td style={{ padding: '8px 10px', maxWidth: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            <span style={{ color: '#fff', textDecoration: isExpanded ? 'underline' : 'none' }}>
+                      return (
+                        <React.Fragment key={idx}>
+                          <tr
+                            onClick={() => setExpandedPromptIdx(isExpanded ? null : idx)}
+                            style={{ cursor: 'pointer', background: isExpanded ? 'rgba(56, 189, 248, 0.05)' : undefined }}
+                          >
+                            <td><SourceBadge source={p.source} /></td>
+                            <td style={{ maxWidth: 290, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
                               {p.prompt}
-                            </span>
-                          </td>
-                          <td style={{ padding: '8px 10px' }}>{p.category}</td>
-                          <td style={{ padding: '8px 10px', fontWeight: 600 }}>
-                            <span style={{ color: isExpensive ? '#f38ba8' : totalTk > 10000 ? '#f9e2af' : 'var(--text)' }}>
-                              {totalTk > 0 ? totalTk.toLocaleString() + ' tk' : '--'}
-                            </span>
-                            {isExpensive && (
-                              <span style={{ marginLeft: 6, fontSize: 10, padding: '1px 6px', borderRadius: 4, background: 'rgba(243, 139, 168, 0.2)', color: '#f38ba8' }}>
-                                🔥 Expensive
+                            </td>
+                            <td>{p.category}</td>
+                            <td style={{ fontWeight: 600 }}>
+                              <span style={{ color: isExpensive ? 'var(--accent-rose)' : totalTk > 10000 ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
+                                {totalTk > 0 ? `${totalTk.toLocaleString()} tk` : '--'}
                               </span>
-                            )}
-                          </td>
-                          <td style={{ padding: '8px 10px', color: scoreColor, fontWeight: 700 }}>
-                            {p.prompt_score}/100
-                            {(p.constraints_score === 0 || p.acceptance_criteria_score === 0 || p.expected_output_score === 0) && p.prompt_score < 80 && (
-                              <span style={{ marginLeft: 6, fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(249, 226, 175, 0.2)', color: '#f9e2af', fontWeight: 600 }}>
-                                ⚡ Quick Win
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ padding: '8px 10px', color: 'var(--subtext)', fontSize: 12 }}>{p.missing_items || 'None'}</td>
-                          <td style={{ padding: '8px 10px', color: 'var(--subtext)', fontSize: 12 }}>
-                            {p.timestamp ? p.timestamp.slice(0, 16).replace('T', ' ') : '--'}
-                          </td>
-                        </tr>
-
-                        {isExpanded && (
-                          <tr style={{ background: 'rgba(255, 255, 255, 0.02)', borderBottom: '1px solid var(--border)' }}>
-                            <td colSpan={7} style={{ padding: 14 }}>
-                              <div style={{ marginBottom: 10 }}>
-                                <strong style={{ color: '#fff' }}>Full Prompt:</strong>
-                                <div style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 10, marginTop: 4, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
-                                  {p.prompt}
-                                </div>
-                              </div>
-
-                              <div style={{ display: 'flex', gap: 16, marginBottom: 10, flexWrap: 'wrap', fontSize: 12 }}>
-                                <div><span style={{ color: 'var(--subtext)' }}>Input Tokens: </span><strong>{inputTk.toLocaleString()}</strong></div>
-                                <div><span style={{ color: 'var(--subtext)' }}>AI Output Tokens: </span><strong>{outputTk.toLocaleString()}</strong></div>
-                                <div><span style={{ color: 'var(--subtext)' }}>Total Tokens: </span><strong style={{ color: '#89b4fa' }}>{totalTk.toLocaleString()}</strong></div>
-                                <div><span style={{ color: 'var(--subtext)' }}>Words: </span><strong>{p.word_count || p.prompt.split(/\s+/).filter(Boolean).length}</strong></div>
-                              </div>
-
-                              {(p.constraints_score === 0 || p.acceptance_criteria_score === 0 || p.expected_output_score === 0) && p.prompt_score < 80 && (
-                                <div style={{ background: 'rgba(249, 226, 175, 0.1)', border: '1px solid rgba(249, 226, 175, 0.3)', borderRadius: 6, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: '#f9e2af' }}>
-                                  <strong>⚡ Quick Win Opportunity:</strong> Adding explicit constraints (e.g. "Do not modify public API contracts") or verification criteria will immediately increase this prompt score by 15+ points!
-                                </div>
+                              {isExpensive && (
+                                <span className="agy-badge" style={{ marginLeft: 6, background: 'rgba(251, 113, 133, 0.14)', color: 'var(--accent-rose)' }}>
+                                  <Flame size={10} /> High
+                                </span>
                               )}
+                            </td>
+                            <td>
+                              <ScorePill score={p.prompt_score} />
+                              {isQuickWin && (
+                                <span className="agy-badge" style={{ marginLeft: 6, background: 'rgba(251, 191, 36, 0.14)', color: 'var(--accent-amber)' }}>
+                                  <Zap size={10} /> Quick Win
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>{p.missing_items || 'None'}</td>
+                            <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                              {p.timestamp ? p.timestamp.slice(0, 16).replace('T', ' ') : '--'}
+                            </td>
+                          </tr>
 
-                              <div style={{ marginTop: 8 }}>
-                                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--subtext)', marginBottom: 8 }}>
-                                  Transparent Evaluation Dimensions (7 Criteria):
+                          {isExpanded && (
+                            <tr style={{ background: 'rgba(15, 23, 42, 0.6)' }}>
+                              <td colSpan={7} style={{ padding: 16 }}>
+                                <div style={{ marginBottom: 12 }}>
+                                  <strong style={{ color: 'var(--text-primary)' }}>Full Prompt</strong>
+                                  <div className="agy-card-nested" style={{ marginTop: 6, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+                                    {p.prompt}
+                                  </div>
                                 </div>
+
+                                <div className="tabular-nums" style={{ display: 'flex', gap: 18, marginBottom: 12, flexWrap: 'wrap', fontSize: 12 }}>
+                                  <div><span style={{ color: 'var(--text-secondary)' }}>Input: </span><strong>{inputTk.toLocaleString()}</strong></div>
+                                  <div><span style={{ color: 'var(--text-secondary)' }}>Output: </span><strong>{outputTk.toLocaleString()}</strong></div>
+                                  <div><span style={{ color: 'var(--text-secondary)' }}>Total: </span><strong style={{ color: 'var(--accent-cyan)' }}>{totalTk.toLocaleString()}</strong></div>
+                                  <div><span style={{ color: 'var(--text-secondary)' }}>Words: </span><strong>{p.word_count || p.prompt.split(/\s+/).filter(Boolean).length}</strong></div>
+                                </div>
+
+                                {isQuickWin && (
+                                  <div style={{ background: 'rgba(251, 191, 36, 0.1)', border: '1px solid rgba(251, 191, 36, 0.28)', borderRadius: 8, padding: '8px 12px', marginBottom: 12, fontSize: 12, color: 'var(--accent-amber)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                                    <Zap size={14} />
+                                    <span><strong>Quick Win:</strong> Adding explicit constraints or verification criteria can boost this score by 15+ points.</span>
+                                  </div>
+                                )}
+
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
                                   {[
                                     { label: 'Clarity', val: p.clarity_score || 0, max: 20 },
@@ -878,35 +748,35 @@ export default function App() {
                                     { label: 'Scope', val: p.scope_score || 0, max: 10 }
                                   ].map((d) => {
                                     const pct = Math.round((d.val / d.max) * 100);
-                                    const color = pct >= 75 ? '#a6e3a1' : pct >= 45 ? '#f9e2af' : '#f38ba8';
+                                    const color = pct >= 75 ? '#34d399' : pct >= 45 ? '#fbbf24' : '#fb7185';
                                     return (
-                                      <div key={d.label} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 4, padding: 6, fontSize: 11 }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                                          <span style={{ color: 'var(--subtext)' }}>{d.label}</span>
-                                          <span style={{ fontWeight: 600, color }}>{d.val}/{d.max}</span>
+                                      <div key={d.label} className="agy-card-nested" style={{ padding: 8, fontSize: 11 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                                          <span style={{ color: 'var(--text-secondary)' }}>{d.label}</span>
+                                          <span className="tabular-nums" style={{ fontWeight: 600, color }}>{d.val}/{d.max}</span>
                                         </div>
-                                        <div style={{ background: 'var(--border)', height: 4, borderRadius: 2, overflow: 'hidden' }}>
-                                          <div style={{ height: '100%', width: `${pct}%`, background: color }} />
+                                        <div className="agy-progress-track" style={{ height: 4 }}>
+                                          <div className="agy-progress-fill" style={{ width: `${pct}%`, background: color }} />
                                         </div>
                                       </div>
                                     );
                                   })}
                                 </div>
-                              </div>
-                            </td>
-                          </tr>
-                        )}
-                      </React.Fragment>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
-      {/* TAB: CONVERSATIONS (Phase 6A) */}
+      {/* TAB: CONVERSATIONS */}
       {activeTab === 'conversations' && (() => {
         const filteredConvs = sessions.filter((s: any) => {
           if (convSourceFilter !== 'all' && s.source !== convSourceFilter) return false;
@@ -922,227 +792,296 @@ export default function App() {
         });
 
         return (
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-              <div>
-                <div style={{ fontSize: 16, fontWeight: 700, color: '#fff' }}>Conversation History & Session Efficiency</div>
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                  All conversations indexed across CLI, Desktop App, and IDE ({filteredConvs.length} found)
+          <div className="agy-card">
+            <SectionHeader
+              title="Conversation History & Session Efficiency"
+              subtitle={`Indexed across CLI, Desktop App, and IDE (${filteredConvs.length} found)`}
+              icon={<MessageSquare size={15} />}
+              right={
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    type="text"
+                    className="agy-input"
+                    placeholder="Search workspace, model, or ID..."
+                    value={convSearchText}
+                    onChange={(e) => setConvSearchText(e.target.value)}
+                    style={{ minWidth: 210 }}
+                  />
+                  <select className="agy-select" value={convSourceFilter} onChange={(e: any) => setConvSourceFilter(e.target.value)}>
+                    <option value="all">All Sources</option>
+                    <option value="cli">CLI</option>
+                    <option value="app">Desktop App</option>
+                    <option value="ide">IDE</option>
+                  </select>
                 </div>
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input
-                  type="text"
-                  placeholder="Search workspace or ID..."
-                  value={convSearchText}
-                  onChange={(e) => setConvSearchText(e.target.value)}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '6px 12px',
-                    color: 'var(--text)',
-                    fontSize: 12,
-                    minWidth: 200
-                  }}
-                />
-                <select
-                  value={convSourceFilter}
-                  onChange={(e: any) => setConvSourceFilter(e.target.value)}
-                  style={{
-                    background: 'var(--bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 6,
-                    padding: '6px 10px',
-                    color: 'var(--text)',
-                    fontSize: 12
-                  }}
-                >
-                  <option value="all">All Sources</option>
-                  <option value="cli">📟 CLI</option>
-                  <option value="app">🖥️ Desktop App</option>
-                  <option value="ide">💻 IDE</option>
-                </select>
-              </div>
+              }
+            />
+
+            <div className="agy-table-wrap">
+              <table className="agy-table">
+                <thead>
+                  <tr>
+                    <th>Source</th>
+                    <th>Conversation ID</th>
+                    <th>Workspace</th>
+                    <th>Model</th>
+                    <th>Turns</th>
+                    <th>Total Tokens</th>
+                    <th>Efficiency</th>
+                    <th>State</th>
+                    <th>Started</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredConvs.length === 0 ? (
+                    <tr><td colSpan={9} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching conversations found</td></tr>
+                  ) : (
+                    filteredConvs.map((s: any) => {
+                      const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
+                      const efficiency = s.step_count <= 8 ? 'High' : s.step_count <= 25 ? 'Moderate' : 'Low';
+                      const effColor = efficiency === 'High' ? '#34d399' : efficiency === 'Moderate' ? '#fbbf24' : '#fb7185';
+                      const workspaceName = s.workspace ? s.workspace.split(/[\\/]/).filter(Boolean).pop() || s.workspace : 'General';
+                      const isRunning = s.agent_state === 'RUNNING';
+
+                      return (
+                        <tr key={s.conversation_id}>
+                          <td><SourceBadge source={s.source} /></td>
+                          <td>
+                            <code
+                              title={s.conversation_id}
+                              style={{ cursor: 'pointer', color: 'var(--accent-cyan)', textDecoration: 'underline' }}
+                              onClick={() => {
+                                setPromptSearchText(s.conversation_id);
+                                setActiveTab('prompts');
+                              }}
+                            >
+                              {s.conversation_id.slice(0, 12)}...
+                            </code>
+                          </td>
+                          <td>{workspaceName}</td>
+                          <td style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{s.model || 'Unknown'}</td>
+                          <td>{s.step_count}</td>
+                          <td style={{ fontWeight: 600, color: totalTokens > 30000 ? 'var(--accent-rose)' : 'var(--text-primary)' }}>
+                            {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
+                          </td>
+                          <td>
+                            <span className="agy-badge" style={{ background: `${effColor}22`, color: effColor }}>
+                              {efficiency}
+                            </span>
+                          </td>
+                          <td>
+                            <span
+                              className="agy-badge"
+                              style={{
+                                background: isRunning ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.14)',
+                                color: isRunning ? 'var(--accent-emerald)' : 'var(--accent-cyan)'
+                              }}
+                            >
+                              {s.agent_state}
+                            </span>
+                          </td>
+                          <td style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                            {s.started_at ? s.started_at.slice(0, 16).replace('T', ' ') : '--'}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
-
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Source</th>
-                  <th style={{ padding: '8px 10px' }}>Conversation ID</th>
-                  <th style={{ padding: '8px 10px' }}>Workspace</th>
-                  <th style={{ padding: '8px 10px' }}>Model</th>
-                  <th style={{ padding: '8px 10px' }}>Turns</th>
-                  <th style={{ padding: '8px 10px' }}>Total Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>Efficiency</th>
-                  <th style={{ padding: '8px 10px' }}>State</th>
-                  <th style={{ padding: '8px 10px' }}>Started</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredConvs.length === 0 ? (
-                  <tr><td colSpan={9} style={{ padding: 16, textAlign: 'center', color: 'var(--subtext)' }}>No matching conversations found</td></tr>
-                ) : (
-                  filteredConvs.map((s: any) => {
-                    const srcBadge = s.source === 'ide' ? '💻 IDE' : s.source === 'app' ? '🖥️ App' : '📟 CLI';
-                    const srcBg = s.source === 'ide' ? 'rgba(137, 180, 250, 0.2)' : s.source === 'app' ? 'rgba(166, 227, 161, 0.2)' : 'rgba(249, 226, 175, 0.2)';
-                    const srcColor = s.source === 'ide' ? '#89b4fa' : s.source === 'app' ? '#a6e3a1' : '#f9e2af';
-                    const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
-                    const efficiency = s.step_count <= 8 ? 'High' : s.step_count <= 25 ? 'Moderate' : 'Low';
-                    const effColor = efficiency === 'High' ? '#a6e3a1' : efficiency === 'Moderate' ? '#f9e2af' : '#f38ba8';
-                    const workspaceName = s.workspace ? s.workspace.split(/[\\/]/).filter(Boolean).pop() || s.workspace : 'General';
-
-                    return (
-                      <tr key={s.conversation_id} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 4, background: srcBg, color: srcColor, fontSize: 11, fontWeight: 600 }}>
-                            {srcBadge}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px', fontFamily: 'monospace' }}>
-                          <span
-                            title={s.conversation_id}
-                            style={{ cursor: 'pointer', color: '#89b4fa', textDecoration: 'underline' }}
-                            onClick={() => {
-                              setPromptSearchText(s.conversation_id);
-                              setActiveTab('prompts');
-                            }}
-                          >
-                            {s.conversation_id.slice(0, 12)}...
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px', color: 'var(--text)' }}>{workspaceName}</td>
-                        <td style={{ padding: '8px 10px' }}>{s.model || 'Gemini'}</td>
-                        <td style={{ padding: '8px 10px' }}>{s.step_count}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: 600, color: totalTokens > 30000 ? '#f38ba8' : 'var(--text)' }}>
-                          {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, fontWeight: 600, background: efficiency === 'High' ? 'rgba(166, 227, 161, 0.2)' : efficiency === 'Moderate' ? 'rgba(249, 226, 175, 0.2)' : 'rgba(243, 139, 168, 0.2)', color: effColor }}>
-                            {efficiency}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 10, fontSize: 11, background: s.agent_state === 'RUNNING' ? 'rgba(166, 227, 161, 0.2)' : 'rgba(137, 180, 250, 0.2)', color: s.agent_state === 'RUNNING' ? '#a6e3a1' : '#89b4fa' }}>
-                            {s.agent_state}
-                          </span>
-                        </td>
-                        <td style={{ padding: '8px 10px', color: 'var(--subtext)', fontSize: 12 }}>
-                          {s.started_at ? s.started_at.slice(0, 16).replace('T', ' ') : '--'}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
           </div>
         );
       })()}
 
-      {/* TAB: MODELS (Phase 6C) */}
+      {/* TAB: MODELS */}
       {activeTab === 'models' && (
         <div>
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 16 }}>Model Usage Distribution</div>
+          <div className="agy-card" style={{ marginBottom: 20 }}>
+            <SectionHeader title="Model Usage Distribution" subtitle="Session & request share across models used on this machine" icon={<BarChart3 size={15} />} />
             <div style={{ height: 240, width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={models}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                  <XAxis dataKey="model" stroke="#a6adc8" fontSize={11} />
-                  <YAxis stroke="#a6adc8" fontSize={11} />
-                  <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
-                  <Bar dataKey="requestCount" fill="#cba6f7" name="Sessions / Requests" />
+                  <defs>
+                    <linearGradient id="modelBarGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#a78bfa" stopOpacity={0.95} />
+                      <stop offset="100%" stopColor="#38bdf8" stopOpacity={0.75} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="model" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                  <YAxis stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                  <Bar dataKey="requestCount" fill="url(#modelBarGrad)" name="Sessions / Requests" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 16 }}>Model Performance & Token Consumption</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                  <th style={{ padding: '8px 10px' }}>Model</th>
-                  <th style={{ padding: '8px 10px' }}>Requests</th>
-                  <th style={{ padding: '8px 10px' }}>Share %</th>
-                  <th style={{ padding: '8px 10px' }}>Input Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>Output Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>Total Tokens</th>
-                  <th style={{ padding: '8px 10px' }}>Avg Cost/Request</th>
-                </tr>
-              </thead>
-              <tbody>
-                {models.length === 0 ? (
-                  <tr><td colSpan={7} style={{ padding: 16, textAlign: 'center', color: 'var(--subtext)' }}>No model usage recorded yet</td></tr>
-                ) : (
-                  models.map((m: any) => {
-                    const totalM = (m.inputTokens || 0) + (m.outputTokens || 0);
-                    const avgCost = m.requestCount > 0 ? Math.round(totalM / m.requestCount) : 0;
-                    return (
-                      <tr key={m.model} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '8px 10px', fontWeight: 600, color: '#fff' }}>{m.model}</td>
-                        <td style={{ padding: '8px 10px' }}>{m.requestCount}</td>
-                        <td style={{ padding: '8px 10px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: 10, background: 'rgba(137, 180, 250, 0.2)', color: '#89b4fa' }}>
-                            {m.percentage}%
+          <div className="agy-card" style={{ marginBottom: 20 }}>
+            <SectionHeader title="Model Performance & Token Consumption" icon={<Cpu size={15} />} />
+            <div className="agy-table-wrap">
+              <table className="agy-table">
+                <thead>
+                  <tr>
+                    <th>Model</th>
+                    <th>Requests</th>
+                    <th>Share %</th>
+                    <th>Input Tokens</th>
+                    <th>Output Tokens</th>
+                    <th>Total Tokens</th>
+                    <th>Avg Cost/Request</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {models.length === 0 ? (
+                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No model usage recorded yet</td></tr>
+                  ) : (
+                    models.map((m: any) => {
+                      const totalM = (m.inputTokens || 0) + (m.outputTokens || 0);
+                      const avgCost = m.requestCount > 0 ? Math.round(totalM / m.requestCount) : 0;
+                      return (
+                        <tr key={m.model}>
+                          <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.model}</td>
+                          <td>{m.requestCount}</td>
+                          <td>
+                            <span className="agy-badge" style={{ background: 'rgba(56, 189, 248, 0.14)', color: 'var(--accent-cyan)' }}>
+                              {m.percentage}%
+                            </span>
+                          </td>
+                          <td>{m.inputTokens.toLocaleString()}</td>
+                          <td>{m.outputTokens.toLocaleString()}</td>
+                          <td style={{ fontWeight: 600, color: 'var(--accent-cyan)' }}>{totalM.toLocaleString()}</td>
+                          <td style={{ color: 'var(--accent-amber)' }}>{avgCost.toLocaleString()} tk</td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {modelRecommendation && (
+            <div
+              className="agy-card"
+              style={{
+                marginBottom: 20,
+                borderColor: 'rgba(56, 189, 248, 0.32)',
+                background: 'linear-gradient(135deg, rgba(17, 24, 39, 0.96), rgba(22, 31, 50, 0.96))'
+              }}
+            >
+              <SectionHeader
+                title="Dynamic Model Advisor"
+                subtitle="Matched against installed local models and your historical usage"
+                icon={<Sparkles size={15} />}
+                right={
+                  <span className="agy-badge" style={{ background: 'rgba(52, 211, 153, 0.14)', color: 'var(--accent-emerald)' }}>
+                    {modelRecommendation.confidence}% confidence • {modelRecommendation.taskComplexity}
+                  </span>
+                }
+              />
+              <div style={{ fontSize: 15, color: 'var(--accent-cyan)', fontWeight: 700, marginBottom: 6 }}>
+                Recommended: {modelRecommendation.recommendedModel}
+              </div>
+              {modelRecommendation.alternativeModels?.length > 0 && (
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 10 }}>
+                  Alternatives: {modelRecommendation.alternativeModels.join(' • ')}
+                </div>
+              )}
+              <ul style={{ paddingLeft: 18, fontSize: 12.5, color: 'var(--text-primary)', lineHeight: 1.7 }}>
+                {(modelRecommendation.reasons || []).map((r: string, idx: number) => (
+                  <li key={idx}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="agy-card">
+            <SectionHeader
+              title={`Available Models on This Computer (${availableModels.length})`}
+              subtitle="Discovered dynamically from local agy models runtime"
+              icon={<Cpu size={15} />}
+            />
+            {availableModels.length === 0 ? (
+              <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                No models discovered from local <code>agy models</code> CLI yet. Click Live Sync to re-scan.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(245px, 1fr))', gap: 12 }}>
+                {availableModels.map((am: any) => {
+                  const used = models.find((u: any) => u.model === am.name || u.model === am.id);
+                  return (
+                    <div key={am.id} className="agy-card-nested">
+                      <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>{am.name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 10 }}>
+                        <code>{am.id}</code>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="agy-badge" style={{ background: 'rgba(167, 139, 250, 0.14)', color: 'var(--accent-violet)' }}>
+                          {am.family}
+                        </span>
+                        <span className="agy-badge tabular-nums" style={{ background: 'rgba(56, 189, 248, 0.14)', color: 'var(--accent-cyan)' }}>
+                          {Math.round((am.contextWindow || 0) / 1000)}k ctx
+                        </span>
+                        {used && (
+                          <span className="agy-badge tabular-nums" style={{ background: 'rgba(52, 211, 153, 0.14)', color: 'var(--accent-emerald)' }}>
+                            {used.requestCount} used
                           </span>
-                        </td>
-                        <td style={{ padding: '8px 10px' }}>{m.inputTokens.toLocaleString()}</td>
-                        <td style={{ padding: '8px 10px' }}>{m.outputTokens.toLocaleString()}</td>
-                        <td style={{ padding: '8px 10px', fontWeight: 600, color: '#89b4fa' }}>{totalM.toLocaleString()}</td>
-                        <td style={{ padding: '8px 10px', color: '#f9e2af' }}>{avgCost.toLocaleString()} tk</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* TAB: SOURCE COMPARISON (Phase 6B) */}
+      {/* TAB: SOURCE COMPARISON */}
       {activeTab === 'sources' && (
         <div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, marginBottom: 24 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16, marginBottom: 20 }}>
             {[
-              { id: 'cli', label: 'Terminal CLI', icon: '📟', color: '#f9e2af', border: 'rgba(249, 226, 175, 0.3)' },
-              { id: 'app', label: 'Desktop App', icon: '🖥️', color: '#a6e3a1', border: 'rgba(166, 227, 161, 0.3)' },
-              { id: 'ide', label: 'VS Code IDE', icon: '💻', color: '#89b4fa', border: 'rgba(137, 180, 250, 0.3)' }
+              { id: 'cli', label: 'Terminal CLI', icon: <Terminal size={16} />, color: '#fbbf24' },
+              { id: 'app', label: 'Desktop App', icon: <Monitor size={16} />, color: '#34d399' },
+              { id: 'ide', label: 'VS Code IDE', icon: <Code2 size={16} />, color: '#38bdf8' }
             ].map((src) => {
               const srcData = usageBySource.find((u: any) => u.source === src.id) || { promptCount: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
               const srcSessions = sessions.filter((s: any) => s.source === src.id);
-              const avgScore = prompts.filter((p: any) => p.source === src.id).length > 0
-                ? Math.round(prompts.filter((p: any) => p.source === src.id).reduce((sum: number, p: any) => sum + p.prompt_score, 0) / prompts.filter((p: any) => p.source === src.id).length)
+              const srcPrompts = prompts.filter((p: any) => p.source === src.id);
+              const avgScore = srcPrompts.length > 0
+                ? Math.round(srcPrompts.reduce((sum: number, p: any) => sum + p.prompt_score, 0) / srcPrompts.length)
                 : 0;
 
               return (
-                <div key={src.id} style={{ background: 'var(--card-bg)', border: `1px solid ${src.border}`, borderRadius: 8, padding: 18 }}>
+                <div key={src.id} className="agy-card" style={{ borderColor: `${src.color}38` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                    <span style={{ fontSize: 16, fontWeight: 700, color: src.color }}>{src.icon} {src.label}</span>
-                    <span style={{ fontSize: 11, padding: '2px 8px', borderRadius: 4, background: 'var(--bg)', color: 'var(--subtext)' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 700, color: src.color }}>
+                      {src.icon} {src.label}
+                    </span>
+                    <span className="agy-badge tabular-nums" style={{ background: 'var(--bg-surface-elevated)', color: 'var(--text-secondary)' }}>
                       {srcSessions.length} sessions
                     </span>
                   </div>
-                  <div style={{ fontSize: 26, fontWeight: 700, color: '#fff', marginBottom: 4 }}>
-                    {(srcData.totalTokens || 0).toLocaleString()} <span style={{ fontSize: 13, color: 'var(--subtext)', fontWeight: 400 }}>tokens</span>
+                  <div className="tabular-nums" style={{ fontSize: 26, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 4 }}>
+                    {(srcData.totalTokens || 0).toLocaleString()} <span style={{ fontSize: 12.5, color: 'var(--text-secondary)', fontWeight: 400 }}>tokens</span>
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--subtext)', marginBottom: 14 }}>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 14 }}>
                     {srcData.promptCount || 0} user prompts • {srcSessions.length} total sessions
                   </div>
-                  <div style={{ borderTop: '1px solid var(--border)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+                  <div className="tabular-nums" style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--subtext)' }}>Avg Prompt Score:</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>Avg Prompt Score</span>
                       <strong style={{ color: src.color }}>{avgScore}/100</strong>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--subtext)' }}>Input Tokens:</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>Input Tokens</span>
                       <span>{(srcData.inputTokens || 0).toLocaleString()}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <span style={{ color: 'var(--subtext)' }}>AI Output Tokens:</span>
+                      <span style={{ color: 'var(--text-secondary)' }}>AI Output Tokens</span>
                       <span>{(srcData.outputTokens || 0).toLocaleString()}</span>
                     </div>
                   </div>
@@ -1151,23 +1090,22 @@ export default function App() {
             })}
           </div>
 
-          <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: '#fff', marginBottom: 16 }}>Token Distribution Across Sources</div>
+          <div className="agy-card">
+            <SectionHeader title="Token Distribution Across Sources" icon={<BarChart3 size={15} />} />
             <div style={{ height: 260, width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={usageBySource.map((s: any) => ({
                   source: s.source === 'ide' ? 'VS Code IDE' : s.source === 'app' ? 'Desktop App' : 'Terminal CLI',
                   inputTokens: s.inputTokens,
-                  outputTokens: s.outputTokens,
-                  totalTokens: s.totalTokens
+                  outputTokens: s.outputTokens
                 }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                  <XAxis dataKey="source" stroke="#a6adc8" fontSize={12} />
-                  <YAxis stroke="#a6adc8" fontSize={11} />
-                  <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="source" stroke={CHART_AXIS_STROKE} fontSize={12} axisLine={false} tickLine={false} />
+                  <YAxis stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
                   <Legend />
-                  <Bar dataKey="inputTokens" fill="#89b4fa" name="Input Tokens" />
-                  <Bar dataKey="outputTokens" fill="#a6e3a1" name="Output Tokens" />
+                  <Bar dataKey="inputTokens" fill="#38bdf8" name="Input Tokens" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="outputTokens" fill="#34d399" name="Output Tokens" radius={[6, 6, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1175,50 +1113,34 @@ export default function App() {
         </div>
       )}
 
-      {/* TAB: PERSONAL PROFILE (Phase 5) */}
+      {/* TAB: PERSONAL PROFILE */}
       {activeTab === 'profile' && profile && (
         <div>
-          {/* Improvement Trajectory Banner */}
           {profile.improvementTrajectory && (
-            <div style={{ background: 'rgba(166, 227, 161, 0.1)', border: '1px solid rgba(166, 227, 161, 0.3)', borderRadius: 8, padding: '12px 18px', marginBottom: 20, display: 'flex', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontSize: 20 }}>🚀</span>
+            <div className="agy-card" style={{ marginBottom: 20, borderColor: 'rgba(52, 211, 153, 0.35)', background: 'rgba(52, 211, 153, 0.08)', display: 'flex', alignItems: 'center', gap: 12 }}>
+              <TrendingUp size={20} color="#34d399" />
               <div>
-                <strong style={{ color: '#a6e3a1', fontSize: 14 }}>Improvement Trajectory:</strong>
-                <div style={{ fontSize: 13, color: '#fff' }}>{profile.improvementTrajectory}</div>
+                <div style={{ color: 'var(--accent-emerald)', fontSize: 13.5, fontWeight: 700 }}>Improvement Trajectory</div>
+                <div style={{ fontSize: 13, color: 'var(--text-primary)' }}>{profile.improvementTrajectory}</div>
               </div>
             </div>
           )}
 
-          {/* Quick Metrics */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Total Analyzed Prompts</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#fff', margin: '6px 0' }}>{profile.totalPrompts}</div>
-            </div>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Avg Prompt Length</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#fff', margin: '6px 0' }}>{profile.avgPromptLength} chars</div>
-            </div>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Avg Prompt Quality</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#f9e2af', margin: '6px 0' }}>{profile.avgPromptScore}/100</div>
-            </div>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Total Sessions</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#89b4fa', margin: '6px 0' }}>{profile.totalSessions}</div>
-            </div>
+          <div className="agy-kpi-grid">
+            <KpiCard label="Total Analyzed Prompts" value={<span style={{ color: 'var(--text-primary)' }}>{profile.totalPrompts}</span>} accentColor="#38bdf8" />
+            <KpiCard label="Avg Prompt Length" value={<span style={{ color: 'var(--text-primary)' }}>{profile.avgPromptLength} chars</span>} accentColor="#a78bfa" />
+            <KpiCard label="Avg Prompt Quality" value={`${profile.avgPromptScore}/100`} accentColor="#fbbf24" />
+            <KpiCard label="Total Sessions" value={profile.totalSessions} accentColor="#34d399" />
           </div>
 
-          {/* 7 Dimension Averages Breakdown */}
           {profile.dimensionAverages && (
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 20, marginBottom: 24 }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 4 }}>
-                Prompt Quality Dimension Breakdown (7 Transparent Criteria)
-              </div>
-              <p style={{ fontSize: 12, color: 'var(--subtext)', marginBottom: 16 }}>
-                Average performance across all historical prompts against evaluation criteria
-              </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14 }}>
+            <div className="agy-card" style={{ marginBottom: 20 }}>
+              <SectionHeader
+                title="Prompt Quality Dimension Breakdown"
+                subtitle="Average performance across all historical prompts against 7 evaluation criteria"
+                icon={<Target size={15} />}
+              />
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
                 {[
                   { label: 'Clarity (Action Verbs & Intent)', score: profile.dimensionAverages.clarity, max: 20 },
                   { label: 'Context (Files, Code, Tech)', score: profile.dimensionAverages.context, max: 15 },
@@ -1229,17 +1151,17 @@ export default function App() {
                   { label: 'Scope (Explicit Boundaries)', score: profile.dimensionAverages.scope, max: 10 }
                 ].map((dim) => {
                   const pct = Math.round((dim.score / dim.max) * 100);
-                  const color = pct >= 75 ? '#a6e3a1' : pct >= 50 ? '#f9e2af' : '#f38ba8';
+                  const color = pct >= 75 ? '#34d399' : pct >= 50 ? '#fbbf24' : '#fb7185';
                   return (
-                    <div key={dim.label} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 12 }}>
+                    <div key={dim.label} className="agy-card-nested">
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, fontSize: 12 }}>
-                        <span style={{ fontWeight: 500, color: '#fff' }}>{dim.label}</span>
-                        <strong style={{ color }}>{dim.score} / {dim.max}</strong>
+                        <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{dim.label}</span>
+                        <strong className="tabular-nums" style={{ color }}>{dim.score}/{dim.max}</strong>
                       </div>
-                      <div style={{ background: 'var(--border)', height: 6, borderRadius: 3, overflow: 'hidden' }}>
-                        <div style={{ height: '100%', width: `${pct}%`, background: color }} />
+                      <div className="agy-progress-track" style={{ height: 6 }}>
+                        <div className="agy-progress-fill" style={{ width: `${pct}%`, background: color }} />
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--subtext)', marginTop: 4 }}>{pct}% benchmark score</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 5 }}>{pct}% benchmark</div>
                     </div>
                   );
                 })}
@@ -1247,85 +1169,69 @@ export default function App() {
             </div>
           )}
 
-          {/* Prompt Score Trend LineChart (Phase 5C) */}
           {profile.scoreTrend && profile.scoreTrend.length > 0 && (
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 20, marginBottom: 24 }}>
-              <div style={{ fontSize: 16, fontWeight: 700, color: '#fff', marginBottom: 4 }}>
-                Prompt Quality Trajectory Over Time
-              </div>
-              <p style={{ fontSize: 12, color: 'var(--subtext)', marginBottom: 16 }}>
-                Daily average prompt score trend demonstrating quality evolution
-              </p>
+            <div className="agy-card" style={{ marginBottom: 20 }}>
+              <SectionHeader title="Prompt Quality Trajectory Over Time" subtitle="Daily average prompt score evolution" icon={<TrendingUp size={15} />} />
               <div style={{ height: 220, width: '100%' }}>
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={profile.scoreTrend}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#313244" />
-                    <XAxis dataKey="date" stroke="#a6adc8" fontSize={11} />
-                    <YAxis domain={[0, 100]} stroke="#a6adc8" fontSize={11} />
-                    <Tooltip contentStyle={{ backgroundColor: '#181825', borderColor: '#313244', color: '#fff' }} />
-                    <Line type="monotone" dataKey="avgScore" stroke="#a6e3a1" strokeWidth={3} dot={{ r: 4 }} name="Avg Score" />
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                    <YAxis domain={[0, 100]} stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                    <Line type="monotone" dataKey="avgScore" stroke="#34d399" strokeWidth={2.5} dot={{ r: 3.5, fill: '#34d399' }} name="Avg Score" />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
             </div>
           )}
 
-          {/* Best Prompts (Reusable Templates) & Needs Improvement (Phase 5B) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 20, marginBottom: 24 }}>
-            {/* Best Prompts */}
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--accent)', marginBottom: 12 }}>
-                ⭐ Your Best Prompts (Reusable Templates)
-              </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 18, marginBottom: 20 }}>
+            <div className="agy-card">
+              <SectionHeader title="Your Best Prompts (Reusable Templates)" icon={<Star size={15} />} />
               {(profile.bestPrompts || []).length === 0 ? (
-                <p style={{ color: 'var(--subtext)', fontSize: 13 }}>Prompts scoring 75+ will be saved here as templates.</p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>Prompts scoring 75+ will appear here as templates.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {(profile.bestPrompts || []).map((p: any, idx: number) => (
-                    <div key={idx} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 10 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                        <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'rgba(166, 227, 161, 0.2)', color: '#a6e3a1', fontWeight: 600 }}>
-                          Score: {p.prompt_score}/100 • {p.category}
+                    <div key={idx} className="agy-card-nested">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <span className="agy-badge" style={{ background: 'rgba(52, 211, 153, 0.14)', color: 'var(--accent-emerald)' }}>
+                          {p.prompt_score}/100 • {p.category}
                         </span>
                         <button
                           onClick={() => {
                             if (vscode) vscode.postMessage({ command: 'copyToClipboard', text: p.prompt });
                           }}
-                          style={{ background: 'transparent', border: '1px solid var(--border)', borderRadius: 4, color: 'var(--subtext)', padding: '2px 8px', fontSize: 11, cursor: 'pointer' }}
+                          className="agy-btn"
+                          style={{ padding: '3px 9px', fontSize: 11 }}
                         >
-                          Copy Template
+                          <Copy size={11} /> Copy
                         </button>
                       </div>
-                      <div style={{ fontSize: 12, color: '#fff', maxHeight: 80, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {p.prompt}
-                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-primary)', maxHeight: 72, overflow: 'hidden' }}>{p.prompt}</div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Needs Improvement */}
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--danger)', marginBottom: 12 }}>
-                ⚠️ Needs Improvement (Actionable Suggestions)
-              </div>
+            <div className="agy-card">
+              <SectionHeader title="Needs Improvement" icon={<AlertTriangle size={15} />} />
               {(profile.needsImprovementPrompts || []).length === 0 ? (
-                <p style={{ color: 'var(--subtext)', fontSize: 13 }}>No low-scoring prompts found — great job!</p>
+                <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No low-scoring prompts found.</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                   {(profile.needsImprovementPrompts || []).map((p: any, idx: number) => (
-                    <div key={idx} style={{ background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 10 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                        <span style={{ fontSize: 11, padding: '2px 6px', borderRadius: 4, background: 'rgba(243, 139, 168, 0.2)', color: '#f38ba8', fontWeight: 600 }}>
-                          Score: {p.prompt_score}/100 • {p.category}
+                    <div key={idx} className="agy-card-nested">
+                      <div style={{ marginBottom: 6 }}>
+                        <span className="agy-badge" style={{ background: 'rgba(251, 113, 133, 0.14)', color: 'var(--accent-rose)' }}>
+                          {p.prompt_score}/100 • {p.category}
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--text)', marginBottom: 6 }}>
-                        "{p.prompt}"
-                      </div>
-                      <div style={{ fontSize: 11, color: '#f9e2af' }}>
-                        👉 <strong>Missing:</strong> {p.missing_items || 'Specific technical context or criteria'}
+                      <div style={{ fontSize: 12, color: 'var(--text-primary)', marginBottom: 6 }}>"{p.prompt}"</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--accent-amber)' }}>
+                        <strong>Missing:</strong> {p.missing_items || 'Specific technical context or criteria'}
                       </div>
                     </div>
                   ))}
@@ -1334,24 +1240,19 @@ export default function App() {
             </div>
           </div>
 
-          {/* Strengths & Improvement Areas */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--accent)', marginBottom: 12 }}>
-                Identified Prompting Strengths
-              </div>
-              <ul style={{ paddingLeft: 18, fontSize: 13, lineHeight: 1.8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 18 }}>
+            <div className="agy-card">
+              <SectionHeader title="Identified Prompting Strengths" icon={<Award size={15} />} />
+              <ul style={{ paddingLeft: 18, fontSize: 12.5, lineHeight: 1.8 }}>
                 {(profile.strengths || []).map((s: string, idx: number) => (
                   <li key={idx}>{s}</li>
                 ))}
               </ul>
             </div>
 
-            <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--warning)', marginBottom: 12 }}>
-                High-Impact Coaching Suggestions
-              </div>
-              <ul style={{ paddingLeft: 18, fontSize: 13, lineHeight: 1.8 }}>
+            <div className="agy-card">
+              <SectionHeader title="High-Impact Coaching Suggestions" icon={<Lightbulb size={15} />} />
+              <ul style={{ paddingLeft: 18, fontSize: 12.5, lineHeight: 1.8 }}>
                 {(profile.improvementAreas || []).map((ia: string, idx: number) => (
                   <li key={idx}>{ia}</li>
                 ))}
@@ -1363,134 +1264,130 @@ export default function App() {
 
       {/* TAB: WEEKLY REPORT */}
       {activeTab === 'report' && weeklyReport && (
-        <div style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 24 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
-            <div>
-              <div style={{ fontSize: 18, fontWeight: 700, color: '#fff' }}>
-                📊 Weekly Antigravity Usage Intelligence Report
-              </div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>
-                Data-driven performance review, token burn rate analysis, and actionable prompt coaching
-              </div>
-            </div>
-            {weeklyReport.sourceBreakdown && (
-              <div style={{ display: 'flex', gap: 8 }}>
-                <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, background: 'rgba(249, 226, 175, 0.2)', color: '#f9e2af', fontWeight: 600 }}>
-                  📟 CLI: {weeklyReport.sourceBreakdown.cliCount}
-                </span>
-                <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, background: 'rgba(166, 227, 161, 0.2)', color: '#a6e3a1', fontWeight: 600 }}>
-                  🖥️ App: {weeklyReport.sourceBreakdown.appCount}
-                </span>
-                <span style={{ fontSize: 11, padding: '3px 8px', borderRadius: 4, background: 'rgba(137, 180, 250, 0.2)', color: '#89b4fa', fontWeight: 600 }}>
-                  💻 IDE: {weeklyReport.sourceBreakdown.ideCount}
-                </span>
-              </div>
-            )}
+        <div className="agy-card">
+          <SectionHeader
+            title="Weekly Antigravity Usage Intelligence Report"
+            subtitle="Data-driven performance review, token burn rate analysis, and actionable prompt coaching"
+            icon={<FileBarChart2 size={15} />}
+            right={
+              weeklyReport.sourceBreakdown && (
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <span className="agy-badge" style={{ background: 'rgba(251, 191, 36, 0.14)', color: 'var(--accent-amber)' }}>
+                    CLI: {weeklyReport.sourceBreakdown.cliCount}
+                  </span>
+                  <span className="agy-badge" style={{ background: 'rgba(52, 211, 153, 0.14)', color: 'var(--accent-emerald)' }}>
+                    App: {weeklyReport.sourceBreakdown.appCount}
+                  </span>
+                  <span className="agy-badge" style={{ background: 'rgba(56, 189, 248, 0.14)', color: 'var(--accent-cyan)' }}>
+                    IDE: {weeklyReport.sourceBreakdown.ideCount}
+                  </span>
+                </div>
+              )
+            }
+          />
+
+          <div className="agy-kpi-grid" style={{ marginTop: 18 }}>
+            <KpiCard
+              label="Prompts Submitted"
+              value={<span style={{ color: 'var(--text-primary)' }}>{weeklyReport.promptsCount}</span>}
+              sublabel={
+                weeklyReport.weekOverWeek ? (
+                  <span style={{ color: weeklyReport.weekOverWeek.promptsDiff >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {weeklyReport.weekOverWeek.promptsDiff >= 0 ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
+                    {Math.abs(weeklyReport.weekOverWeek.promptsDiff)}% vs previous week
+                  </span>
+                ) : (
+                  'Current active window'
+                )
+              }
+              accentColor="#38bdf8"
+            />
+            <KpiCard
+              label="Tokens Consumed"
+              value={weeklyReport.tokensCount.toLocaleString()}
+              sublabel={
+                weeklyReport.weekOverWeek ? (
+                  <span style={{ color: weeklyReport.weekOverWeek.tokensDiff >= 0 ? 'var(--accent-amber)' : 'var(--accent-emerald)' }}>
+                    {weeklyReport.weekOverWeek.tokensDiff >= 0 ? '↑' : '↓'} {Math.abs(weeklyReport.weekOverWeek.tokensDiff)}% volume change
+                  </span>
+                ) : (
+                  'Input + output tokens'
+                )
+              }
+              accentColor="#38bdf8"
+            />
+            <KpiCard
+              label="Avg Prompt Quality"
+              value={`${weeklyReport.avgPromptScore}/100`}
+              sublabel={
+                weeklyReport.weekOverWeek ? (
+                  <span style={{ color: weeklyReport.weekOverWeek.scoreDiff >= 0 ? 'var(--accent-emerald)' : 'var(--accent-rose)' }}>
+                    {weeklyReport.weekOverWeek.scoreDiff >= 0 ? '+' : ''}{weeklyReport.weekOverWeek.scoreDiff} pts vs last week
+                  </span>
+                ) : (
+                  'Across 7 transparent dimensions'
+                )
+              }
+              accentColor="#34d399"
+            />
+            <KpiCard
+              label="Conversations & Model"
+              value={`${weeklyReport.sessionsCount} sessions`}
+              sublabel={`Top: ${weeklyReport.mostUsedModel}`}
+              accentColor="#a78bfa"
+            />
           </div>
 
-          {/* Week-over-Week Metrics Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 16, margin: '20px 0' }}>
-            <div style={{ background: 'var(--bg)', padding: 16, borderRadius: 6, border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Prompts Submitted</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#fff', margin: '4px 0' }}>{weeklyReport.promptsCount}</div>
-              {weeklyReport.weekOverWeek ? (
-                <div style={{ fontSize: 12, color: weeklyReport.weekOverWeek.promptsDiff >= 0 ? '#a6e3a1' : '#f38ba8' }}>
-                  {weeklyReport.weekOverWeek.promptsDiff >= 0 ? '↑' : '↓'} {Math.abs(weeklyReport.weekOverWeek.promptsDiff)}% vs previous week
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Current active window</div>
-              )}
-            </div>
-
-            <div style={{ background: 'var(--bg)', padding: 16, borderRadius: 6, border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Tokens Consumed</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#89b4fa', margin: '4px 0' }}>{weeklyReport.tokensCount.toLocaleString()}</div>
-              {weeklyReport.weekOverWeek ? (
-                <div style={{ fontSize: 12, color: weeklyReport.weekOverWeek.tokensDiff >= 0 ? '#f9e2af' : '#a6e3a1' }}>
-                  {weeklyReport.weekOverWeek.tokensDiff >= 0 ? '↑' : '↓'} {Math.abs(weeklyReport.weekOverWeek.tokensDiff)}% volume change
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Input + output tokens</div>
-              )}
-            </div>
-
-            <div style={{ background: 'var(--bg)', padding: 16, borderRadius: 6, border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Avg Prompt Quality</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#a6e3a1', margin: '4px 0' }}>{weeklyReport.avgPromptScore}/100</div>
-              {weeklyReport.weekOverWeek ? (
-                <div style={{ fontSize: 12, color: weeklyReport.weekOverWeek.scoreDiff >= 0 ? '#a6e3a1' : '#f38ba8' }}>
-                  {weeklyReport.weekOverWeek.scoreDiff >= 0 ? '+' : ''}{weeklyReport.weekOverWeek.scoreDiff} pts vs last week
-                </div>
-              ) : (
-                <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Across 7 transparent dimensions</div>
-              )}
-            </div>
-
-            <div style={{ background: 'var(--bg)', padding: 16, borderRadius: 6, border: '1px solid var(--border)' }}>
-              <div style={{ fontSize: 12, color: 'var(--subtext)', textTransform: 'uppercase' }}>Conversations & Model</div>
-              <div style={{ fontSize: 24, fontWeight: 700, color: '#cba6f7', margin: '4px 0' }}>{weeklyReport.sessionsCount} sessions</div>
-              <div style={{ fontSize: 12, color: 'var(--subtext)' }}>Top: {weeklyReport.mostUsedModel}</div>
-            </div>
-          </div>
-
-          {/* Top 5 Most Expensive Prompts */}
           {weeklyReport.topExpensivePrompts && weeklyReport.topExpensivePrompts.length > 0 && (
-            <div style={{ marginTop: 24, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
-                🔥 Top 5 Most Token-Intensive Prompts This Week
-              </div>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
-                <thead>
-                  <tr style={{ color: 'var(--subtext)', borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                    <th style={{ padding: '6px 8px' }}>Source</th>
-                    <th style={{ padding: '6px 8px' }}>Prompt</th>
-                    <th style={{ padding: '6px 8px' }}>Category</th>
-                    <th style={{ padding: '6px 8px' }}>Tokens</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {weeklyReport.topExpensivePrompts.map((ep: any, idx: number) => {
-                    const srcBadge = ep.source === 'ide' ? '💻 IDE' : ep.source === 'app' ? '🖥️ App' : '📟 CLI';
-                    return (
-                      <tr key={idx} style={{ borderBottom: '1px solid var(--border)' }}>
-                        <td style={{ padding: '6px 8px' }}>
-                          <span style={{ padding: '2px 6px', borderRadius: 4, background: 'rgba(255, 255, 255, 0.08)', fontSize: 11 }}>{srcBadge}</span>
-                        </td>
-                        <td style={{ padding: '6px 8px', maxWidth: 350, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: '#fff' }}>
+            <div className="agy-card-nested" style={{ marginTop: 20 }}>
+              <SectionHeader title="Top 5 Most Token-Intensive Prompts This Week" icon={<Flame size={15} />} />
+              <div className="agy-table-wrap">
+                <table className="agy-table">
+                  <thead>
+                    <tr>
+                      <th>Source</th>
+                      <th>Prompt</th>
+                      <th>Category</th>
+                      <th>Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {weeklyReport.topExpensivePrompts.map((ep: any, idx: number) => (
+                      <tr key={idx}>
+                        <td><SourceBadge source={ep.source} /></td>
+                        <td style={{ maxWidth: 350, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text-primary)' }}>
                           {ep.prompt}
                         </td>
-                        <td style={{ padding: '6px 8px', color: 'var(--subtext)' }}>{ep.category}</td>
-                        <td style={{ padding: '6px 8px', fontWeight: 700, color: ep.tokens >= 30000 ? '#f38ba8' : '#f9e2af' }}>
+                        <td style={{ color: 'var(--text-secondary)' }}>{ep.category}</td>
+                        <td style={{ fontWeight: 700, color: ep.tokens >= 30000 ? 'var(--accent-rose)' : 'var(--accent-amber)' }}>
                           {ep.tokens.toLocaleString()} tk
                         </td>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
 
-          {/* Lowest Scoring Prompts & Actionable Suggestions */}
           {weeklyReport.lowestScoringPrompts && weeklyReport.lowestScoringPrompts.length > 0 && (
-            <div style={{ marginTop: 20, background: 'var(--bg)', border: '1px solid var(--border)', borderRadius: 8, padding: 16 }}>
-              <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--warning)', marginBottom: 12 }}>
-                ⚠️ Lowest-Scoring Prompts & Diagnostic Suggestions
-              </div>
+            <div className="agy-card-nested" style={{ marginTop: 18 }}>
+              <SectionHeader title="Lowest-Scoring Prompts & Diagnostic Suggestions" icon={<AlertTriangle size={15} />} />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {weeklyReport.lowestScoringPrompts.map((lp: any, idx: number) => (
-                  <div key={idx} style={{ background: 'var(--card-bg)', border: '1px solid var(--border)', borderRadius: 6, padding: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#fff' }}>"{lp.prompt.slice(0, 100)}{lp.prompt.length > 100 ? '...' : ''}"</span>
-                      <span style={{ padding: '2px 8px', borderRadius: 10, background: 'rgba(243, 139, 168, 0.2)', color: '#f38ba8', fontSize: 11, fontWeight: 700 }}>
-                        Score: {lp.score}/100
+                  <div key={idx} className="agy-card" style={{ padding: 14 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, gap: 10 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                        "{lp.prompt.slice(0, 100)}{lp.prompt.length > 100 ? '...' : ''}"
                       </span>
+                      <ScorePill score={lp.score} />
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--subtext)', marginBottom: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
                       <strong>Missing: </strong> {lp.missingItems}
                     </div>
-                    <div style={{ fontSize: 12, color: 'var(--accent)' }}>
-                      💡 <strong>How to improve: </strong> {lp.suggestion}
+                    <div style={{ fontSize: 12, color: 'var(--accent-emerald)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Lightbulb size={13} />
+                      <span><strong>How to improve:</strong> {lp.suggestion}</span>
                     </div>
                   </div>
                 ))}
@@ -1498,11 +1395,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Coaching Recommendations */}
-          <div style={{ marginTop: 24 }}>
-            <h4 style={{ fontSize: 15, fontWeight: 700, color: '#fff', marginBottom: 12 }}>
-              🎯 Data-Backed Recommendations for Next Week:
-            </h4>
+          <div style={{ marginTop: 22 }}>
+            <SectionHeader title="Data-Backed Recommendations for Next Week" icon={<Target size={15} />} />
             <ul style={{ paddingLeft: 20, fontSize: 13, lineHeight: 1.9 }}>
               {weeklyReport.improvementAreas.map((ia: string, idx: number) => (
                 <li key={idx} style={{ marginBottom: 6 }}>{ia}</li>
