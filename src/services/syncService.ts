@@ -69,6 +69,9 @@ export class SyncService {
 
     this.isSyncing = true;
     try {
+      // Refresh available models from the user's computer (cached with TTL)
+      await this.antigravityCollector.fetchAvailableModels().catch(() => []);
+
       // First-time startup: scan all conversations across CLI, App, and IDE
       if (!this.hasPerformedInitialFullScan) {
         try {

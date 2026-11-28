@@ -48,7 +48,7 @@ AI-Lens automatically detects and synchronizes session data and prompt history a
 
 Stay informed directly from your VS Code status bar without interrupting your workflow:
 
-- **Active Model Display:** Real-time visibility into the current active model (e.g. `Gemini 3.8 Flash (High)`).
+- **Active Model Display:** Real-time visibility into the current active model (e.g. `Gemini 4 Hydrogen (High)`).
 - **Context Window Usage:** Continuous tracking of active conversation context tokens and percentage capacity.
 - **Threshold Alerts:** Configurable status warnings at 80% (warning) and 90% (critical) context consumption to prevent abrupt context compaction or memory truncation.
 - **Instant Launch:** Click the status bar item at any time to open the full dashboard.
@@ -121,8 +121,8 @@ Transforms raw or underspecified prompts into high-performance, structured templ
 
 Provides intelligent model suggestions based on your task characteristics:
 
-- Matches routine tasks or large-context code explorations to cost-effective, high-throughput models like `Gemini 3.8 Flash`.
-- Escalates multi-file refactoring, deep architectural reasoning, and complex logic tasks to high-capacity reasoning models.
+- Matches routine tasks or large-context code explorations to cost-effective, high-throughput models like `Gemini 4 Hydrogen (Low)` / `Gemini 3.8 Flash`.
+- Escalates multi-file refactoring, deep architectural reasoning, and complex logic tasks to high-capacity reasoning models like `Gemini 4 Hydrogen (XHigh)` / `Claude Opus 4.6 (Thinking)`.
 - Transparent rationale and confidence ratings are provided for every recommendation.
 
 ---
@@ -242,7 +242,7 @@ Configure AI-Lens via `Settings` (`Ctrl+,`) under **Extensions** -> **Antigravit
 | `antigravity.ui.contextWarningThreshold`     | `number`  |            `80`            | Context window percentage threshold that triggers a warning.                                   |
 | `antigravity.ui.contextCriticalThreshold`    | `number`  |            `90`            | Context window percentage threshold that triggers a critical alert.                            |
 | `antigravity.ai.provider`                    |  `enum`   |         `"gemini"`         | AI provider for optional external prompt enhancement (`gemini`, `openai`, `claude`, `ollama`). |
-| `antigravity.ai.model`                       | `string`  |    `"gemini-1.5-flash"`    | Target model ID for optional external AI enhancements.                                         |
+| `antigravity.ai.model`                       | `string`  | `"gemini-4-hydrogen-medium"` | Target model ID for optional external AI enhancements.                                         |
 | `antigravity.ai.ollamaEndpoint`              | `string`  | `"http://localhost:11434"` | Endpoint URL when using local Ollama for prompt improvement.                                   |
 
 ---

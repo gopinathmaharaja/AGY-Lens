@@ -113,11 +113,14 @@ export class DashboardPanel {
             break;
           }
           case 'recommendModel': {
-            const models = await this.antigravityCollector.fetchAvailableModels();
+            const models = await this.antigravityCollector.fetchAvailableModels(true);
+            const modelUsage = this.usageRepo.getModelUsage();
             const rec = ModelRecommendationEngine.recommend({
               prompt: message.prompt,
               category: message.category || 'Development',
-              availableModels: models.map((m) => m.name)
+              contextTokens: message.contextTokens,
+              availableModels: models,
+              modelUsage
             });
             this.panel.webview.postMessage({
               type: 'modelRecommended',
@@ -145,9 +148,10 @@ export class DashboardPanel {
     const snapshot = this.syncService.getLastSnapshot();
     const todaySummary = this.usageRepo.getTodaySummary();
     const weekSummary = this.usageRepo.getWeekSummary();
-    const currentModel = this.antigravityCollector.getCurrentModel();
+    const availableModels = await this.antigravityCollector.fetchAvailableModels();
     const dailyUsage = this.usageRepo.getDailyUsage(30);
     const modelUsage = this.usageRepo.getModelUsage();
+    const currentModel = this.antigravityCollector.getCurrentModel(modelUsage[0]?.model);
     const usageBySource = this.usageRepo.getUsageBySource();
     const tokensByCategory = this.usageRepo.getTokensByCategory();
     const recentPrompts = this.promptRepo.getRecent(500);
@@ -170,6 +174,14 @@ export class DashboardPanel {
       dailyUsage as any,
       modelUsage
     );
+    const latestPrompt = recentPrompts[0];
+    const modelRecommendation = ModelRecommendationEngine.recommend({
+      prompt: latestPrompt?.prompt || '',
+      category: (latestPrompt?.category as any) || 'Development',
+      contextTokens: snapshot?.contextTokens || 0,
+      availableModels,
+      modelUsage
+    });
 
     this.panel.webview.postMessage({
       type: 'dashboardData',
@@ -178,6 +190,8 @@ export class DashboardPanel {
         todaySummary,
         weekSummary,
         currentModel,
+        availableModels,
+        modelRecommendation,
         dailyUsage,
         modelUsage,
         usageBySource,

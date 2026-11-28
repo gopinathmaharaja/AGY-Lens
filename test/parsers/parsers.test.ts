@@ -2,24 +2,70 @@ import { describe, it, expect } from 'vitest';
 import { ModelParser } from '../../src/parsers/modelParser';
 import { StatusParser } from '../../src/parsers/statusParser';
 import { TranscriptParser } from '../../src/parsers/transcriptParser';
+import { ModelRecommendationEngine } from '../../src/recommendations/modelRecommendation';
 
 describe('ModelParser', () => {
-  it('should normalize known Antigravity model IDs into human-readable labels', () => {
+  it('should normalize known and newly published Antigravity model IDs dynamically', () => {
+    expect(ModelParser.normalizeModelName('gemini-4-hydrogen-xhigh')).toBe('Gemini 4 Hydrogen (XHigh)');
+    expect(ModelParser.normalizeModelName('gemini-4-hydrogen-high')).toBe('Gemini 4 Hydrogen (High)');
+    expect(ModelParser.normalizeModelName('gemini-4-hydrogen-medium')).toBe('Gemini 4 Hydrogen (Medium)');
+    expect(ModelParser.normalizeModelName('gemini-4-hydrogen-low')).toBe('Gemini 4 Hydrogen (Low)');
     expect(ModelParser.normalizeModelName('gemini-3.8-flash-high')).toBe('Gemini 3.8 Flash (High)');
     expect(ModelParser.normalizeModelName('claude-sonnet-4-6')).toBe('Claude Sonnet 4.6 (Thinking)');
+    // Dynamic formatting for unseen future models
+    expect(ModelParser.normalizeModelName('gemini-5-ultra-xhigh')).toBe('Gemini 5 Ultra (XHigh)');
+    expect(ModelParser.getContextWindow('gemini-5-ultra-xhigh')).toBe(1000000);
   });
 
-  it('should parse output from agy models CLI command', () => {
+  it('should parse output from agy models CLI command and register them dynamically', () => {
+    ModelParser.clearRegisteredModels();
     const cliOutput = `
 Fetching available models...
+gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)
+gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)
 gemini-3.8-flash-high\tGemini 3.8 Flash (High)
 claude-sonnet-4-6\tClaude Sonnet 4.6 (Thinking)
     `;
     const models = ModelParser.parseAgyModelsOutput(cliOutput);
-    expect(models.length).toBe(2);
-    expect(models[0].id).toBe('gemini-3.8-flash-high');
-    expect(models[0].name).toBe('Gemini 3.8 Flash (High)');
+    expect(models.length).toBe(4);
+    expect(models[0].id).toBe('gemini-4-hydrogen-high');
+    expect(models[0].name).toBe('Gemini 4 Hydrogen (High)');
     expect(models[0].family).toBe('gemini');
+    expect(models[0].reasoningEffort).toBe('high');
+    expect(models[1].id).toBe('gemini-4-hydrogen-xhigh');
+    expect(models[1].reasoningEffort).toBe('xhigh');
+    expect(models[1].contextWindow).toBe(1000000);
+    expect(ModelParser.getRegisteredModels().length).toBe(4);
+  });
+});
+
+describe('ModelRecommendationEngine', () => {
+  it('should recommend dynamically from available local models and user usage', () => {
+    const available = [
+      'Gemini 4 Hydrogen (XHigh)',
+      'Gemini 4 Hydrogen (Medium)',
+      'Gemini 4 Hydrogen (Low)'
+    ];
+
+    const simpleRec = ModelRecommendationEngine.recommend({
+      prompt: 'fix typo in readme',
+      category: 'Documentation',
+      availableModels: available
+    });
+    expect(simpleRec.taskComplexity).toBe('simple');
+    expect(simpleRec.recommendedModel).toBe('Gemini 4 Hydrogen (Low)');
+
+    const complexRec = ModelRecommendationEngine.recommend({
+      prompt: 'Redesign the distributed concurrency algorithm to eliminate deadlocks',
+      category: 'Architecture',
+      availableModels: available,
+      modelUsage: [
+        { model: 'Gemini 4 Hydrogen (XHigh)', requestCount: 12, percentage: 60, inputTokens: 50000, outputTokens: 20000 }
+      ]
+    });
+    expect(complexRec.taskComplexity).toBe('complex');
+    expect(complexRec.recommendedModel).toBe('Gemini 4 Hydrogen (XHigh)');
+    expect(complexRec.reasons.some((r) => r.includes('usage history'))).toBe(true);
   });
 });
 

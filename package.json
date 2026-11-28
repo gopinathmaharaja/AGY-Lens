@@ -4,6 +4,11 @@
   "description": "Your personal AI usage analyst and prompting coach for Gemini Antigravity",
   "version": "0.1.0",
   "publisher": "antigravity",
+  "icon": "resources/icon.png",
+  "galleryBanner": {
+    "color": "#0f172a",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -184,7 +189,7 @@
         },
         "antigravity.ai.model": {
           "type": "string",
-          "default": "gemini-1.5-flash",
+          "default": "gemini-4-hydrogen-medium",
           "description": "Model identifier for optional remote AI provider."
         },
         "antigravity.ai.ollamaEndpoint": {

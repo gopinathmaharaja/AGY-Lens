@@ -1,14 +1,46 @@
 :root {
-  --bg: var(--vscode-editor-background, #1e1e2e);
-  --card-bg: var(--vscode-editorWidget-background, #181825);
-  --border: var(--vscode-widget-border, #313244);
-  --text: var(--vscode-editor-foreground, #cdd6f4);
-  --subtext: var(--vscode-descriptionForeground, #a6adc8);
-  --primary: var(--vscode-button-background, #89b4fa);
-  --primary-fg: var(--vscode-button-foreground, #11111b);
-  --accent: #a6e3a1;
-  --warning: #f9e2af;
-  --danger: #f38ba8;
+  /* Surface Hierarchy */
+  --bg-canvas: #0b0f19;
+  --bg-surface: #111827;
+  --bg-surface-elevated: #161f32;
+  --bg-overlay: #1e293b;
+
+  /* Borders */
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.26);
+  --border-accent: rgba(56, 189, 248, 0.35);
+
+  /* Typography */
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  /* Color Grading & Semantic Accents */
+  --accent-cyan: #38bdf8;
+  --accent-indigo: #818cf8;
+  --accent-violet: #a78bfa;
+  --accent-emerald: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-rose: #fb7185;
+
+  /* Legacy variable aliases for compatibility */
+  --bg: var(--bg-canvas);
+  --card-bg: var(--bg-surface);
+  --border: var(--border-subtle);
+  --text: var(--text-primary);
+  --subtext: var(--text-secondary);
+  --primary: var(--accent-cyan);
+  --primary-fg: #082f49;
+  --accent: var(--accent-emerald);
+  --warning: var(--accent-amber);
+  --danger: var(--accent-rose);
+
+  /* Radii & Shadows */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-elevated: 0 12px 32px -8px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -18,13 +50,310 @@
 }
 
 body {
-  background-color: var(--bg);
-  color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 15% -10%, rgba(56, 189, 248, 0.09), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 85% -5%, rgba(167, 139, 250, 0.08), transparent 55%);
+  background-attachment: fixed;
+  color: var(--text-primary);
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
   line-height: 1.5;
-  padding: 24px;
+  padding: 24px 28px 40px;
+  -webkit-font-smoothing: antialiased;
 }
 
-button {
+button,
+input,
+select,
+textarea {
   font-family: inherit;
+}
+
+code,
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.agy-shell {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+/* Header */
+.agy-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.92), rgba(22, 31, 50, 0.85));
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.agy-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.agy-brand-mark {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(167, 139, 250, 0.2));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: var(--accent-cyan);
+  flex-shrink: 0;
+}
+
+.agy-title {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.agy-subtitle {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+/* Navigation Tabs */
+.agy-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 5px;
+  margin-bottom: 22px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.agy-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all 0.16s ease;
+}
+
+.agy-tab:hover {
+  color: var(--text-primary);
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.agy-tab.active {
+  color: var(--text-primary);
+  background: linear-gradient(135deg, rgba(56, 189, 248, 0.16), rgba(129, 140, 248, 0.12));
+  border-color: rgba(56, 189, 248, 0.32);
+  font-weight: 600;
+}
+
+/* Cards */
+.agy-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+}
+
+.agy-card-nested {
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.agy-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.agy-kpi-card {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(22, 31, 50, 0.9), rgba(17, 24, 39, 0.95));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 15px 17px;
+  box-shadow: var(--shadow-card);
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.agy-kpi-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+/* Buttons & Inputs */
+.agy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-elevated);
+  color: var(--text-primary);
+  transition: all 0.16s ease;
+}
+
+.agy-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-overlay);
+}
+
+.agy-btn-primary {
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+  color: #082f49;
+  border-color: transparent;
+}
+
+.agy-btn-primary:hover {
+  filter: brightness(1.08);
+  background: linear-gradient(135deg, #38bdf8, #818cf8);
+}
+
+.agy-input,
+.agy-select,
+.agy-textarea {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.agy-input,
+.agy-select {
+  padding: 7px 11px;
+}
+
+.agy-textarea {
+  width: 100%;
+  padding: 12px 14px;
+  resize: vertical;
+}
+
+.agy-input:focus,
+.agy-select:focus,
+.agy-textarea:focus {
+  outline: none;
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.18);
+}
+
+/* Tables */
+.agy-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.agy-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.agy-table thead tr {
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.agy-table th {
+  padding: 9px 10px;
+  font-weight: 600;
+}
+
+.agy-table td {
+  padding: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  vertical-align: middle;
+}
+
+.agy-table tbody tr {
+  transition: background-color 0.14s ease;
+}
+
+.agy-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.05);
+}
+
+/* Badges */
+.agy-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* Progress */
+.agy-progress-track {
+  background: rgba(148, 163, 184, 0.14);
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.agy-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.36);
 }

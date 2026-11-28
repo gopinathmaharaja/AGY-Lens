@@ -21,6 +21,8 @@ export interface AntigravityPaths {
 export class AntigravityCollector {
   private paths: AntigravityPaths;
   private cachedModels: ModelInfo[] = [];
+  private lastModelsFetchAt = 0;
+  private static readonly MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
   constructor() {
     const home = os.homedir();
@@ -62,10 +64,11 @@ export class AntigravityCollector {
     );
   }
 
-  public getCurrentModel(): string {
+  public getCurrentModel(latestUsedModel?: string): string {
     const settingsFiles = [
       path.join(this.paths.cliDir, 'settings.json'),
-      path.join(this.paths.appDir, 'settings.json')
+      path.join(this.paths.appDir, 'settings.json'),
+      path.join(this.paths.ideDir, 'settings.json')
     ];
 
     for (const sf of settingsFiles) {
@@ -74,12 +77,21 @@ export class AntigravityCollector {
           const content = fs.readFileSync(sf, 'utf-8');
           const data = JSON.parse(content);
           if (typeof data.model === 'string' && data.model.trim()) {
-            return data.model.trim();
+            return ModelParser.normalizeModelName(data.model.trim());
           }
         } catch {}
       }
     }
-    return 'Gemini 3.8 Flash (High)';
+
+    if (latestUsedModel && latestUsedModel.trim()) {
+      return ModelParser.normalizeModelName(latestUsedModel);
+    }
+
+    if (this.cachedModels.length > 0) {
+      return this.cachedModels[0].name;
+    }
+
+    return 'Auto-detecting...';
   }
 
   public getActiveConversationId(): string | undefined {
@@ -121,8 +133,9 @@ export class AntigravityCollector {
     return latestId;
   }
 
-  public async fetchAvailableModels(): Promise<ModelInfo[]> {
-    if (this.cachedModels.length > 0) {
+  public async fetchAvailableModels(forceRefresh = false): Promise<ModelInfo[]> {
+    const now = Date.now();
+    if (!forceRefresh && this.cachedModels.length > 0 && now - this.lastModelsFetchAt < AntigravityCollector.MODELS_CACHE_TTL_MS) {
       return this.cachedModels;
     }
 
@@ -132,19 +145,19 @@ export class AntigravityCollector {
       const parsed = ModelParser.parseAgyModelsOutput(stdout);
       if (parsed.length > 0) {
         this.cachedModels = parsed;
+        this.lastModelsFetchAt = now;
         return parsed;
       }
     } catch {
-      // CLI might not be running or logged in, return standard models
+      // CLI might not be installed or logged in; fall back to any models already registered/observed
     }
 
-    this.cachedModels = [
-      { id: 'gemini-3.8-flash-high', name: 'Gemini 3.8 Flash (High)', family: 'gemini', contextWindow: 1000000 },
-      { id: 'gemini-3.8-flash-medium', name: 'Gemini 3.8 Flash (Medium)', family: 'gemini', contextWindow: 1000000 },
-      { id: 'gemini-3.1-pro-high', name: 'Gemini 3.1 Pro (High)', family: 'gemini', contextWindow: 1000000 },
-      { id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6 (Thinking)', family: 'claude', contextWindow: 200000 },
-      { id: 'claude-opus-4-6-thinking', name: 'Claude Opus 4.6 (Thinking)', family: 'claude', contextWindow: 200000 }
-    ];
+    const registered = ModelParser.getRegisteredModels();
+    if (registered.length > 0) {
+      this.cachedModels = registered;
+      return registered;
+    }
+
     return this.cachedModels;
   }
 
