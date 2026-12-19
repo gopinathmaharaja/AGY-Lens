@@ -32,6 +32,14 @@ export class AppDatabase implements IDatabase {
       throw new Error('SQLite engine could not be initialized.');
     }
 
+    // Enable WAL mode and busy timeout so concurrent VS Code windows don't hit 'database is locked'
+    try {
+      this.exec('PRAGMA journal_mode = WAL;');
+      this.exec('PRAGMA busy_timeout = 5000;');
+    } catch {
+      // Safe to skip if driver/mock does not support PRAGMAs
+    }
+
     // Run migration to drop old duplicating usage table
     try {
       this.exec(MIGRATION_SQL);

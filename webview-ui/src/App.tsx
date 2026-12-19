@@ -488,6 +488,7 @@ export default function App() {
           pricingCatalog={pricingCatalog}
           costSummaries={costSummaries}
           costForecast={costForecast}
+          isStaleHost={Boolean(data && !data.costSummaries)}
           currency={currency}
           exchangeRate={exchangeRate}
           exchangeRateStatus={exchangeRateStatus}

@@ -48,6 +48,7 @@ interface UsageCostSectionProps {
   pricingCatalog: any[];
   costSummaries: any;
   costForecast: any;
+  isStaleHost?: boolean;
   currency: CurrencyCode;
   exchangeRate: number;
   exchangeRateStatus: { source?: 'live' | 'fallback'; provider?: string; error?: string; loading?: boolean } | null;
@@ -73,6 +74,7 @@ export function UsageCostSection({
   pricingCatalog,
   costSummaries,
   costForecast,
+  isStaleHost,
   currency,
   exchangeRate,
   exchangeRateStatus,
@@ -205,6 +207,28 @@ export function UsageCostSection({
 
   return (
     <div>
+      {isStaleHost && (
+        <div
+          className="agy-card"
+          style={{
+            marginBottom: 18,
+            borderColor: 'rgba(251, 191, 36, 0.45)',
+            background: 'rgba(251, 191, 36, 0.10)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: 12.5,
+            color: 'var(--accent-amber)'
+          }}
+        >
+          <ShieldAlert size={16} />
+          <span>
+            <strong>Reload required:</strong> The VS Code extension host is running a cached older build without cost data. Press{' '}
+            <code>Ctrl+Shift+P</code> and run <strong>Developer: Reload Window</strong> to activate USD/INR cost tracking.
+          </span>
+        </div>
+      )}
+
       {/* Period Cost KPI Strip: Today, Last 7 Days, Last 30 Days (Month), Total (All-Time) */}
       <div className="agy-kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))' }}>
         <KpiCard

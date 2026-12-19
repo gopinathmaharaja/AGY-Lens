@@ -2,7 +2,7 @@
   "name": "antigravity-usage-intelligence",
   "displayName": "Antigravity Usage Intelligence",
   "description": "Your personal AI usage analyst and prompting coach for Gemini Antigravity",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "antigravity",
   "icon": "resources/icon.png",
   "galleryBanner": {
