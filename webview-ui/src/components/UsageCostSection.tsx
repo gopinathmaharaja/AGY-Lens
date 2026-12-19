@@ -20,8 +20,12 @@ import {
   Download,
   FileBarChart2,
   Layers,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
   ShieldAlert,
   Target,
+  TrendingDown,
   TrendingUp
 } from 'lucide-react';
 import {
@@ -43,13 +47,21 @@ interface UsageCostSectionProps {
   providerUsage: any[];
   pricingCatalog: any[];
   costSummaries: any;
+  costForecast: any;
   currency: CurrencyCode;
   exchangeRate: number;
+  exchangeRateStatus: { source?: 'live' | 'fallback'; provider?: string; error?: string; loading?: boolean } | null;
+  monthMode: 'rolling30' | 'calendar';
   dailyBudgetUsd: number;
   monthlyBudgetUsd: number;
   onSetCurrency: (currency: CurrencyCode) => void;
   onSetExchangeRate: (rate: number) => void;
+  onRefreshExchangeRate: () => void;
+  onSetMonthMode: (mode: 'rolling30' | 'calendar') => void;
   onSetBudgets: (dailyUsd: number, monthlyUsd: number) => void;
+  onSetCustomRate: (modelId: string, inputPerMillion: number, outputPerMillion: number) => void;
+  onResetCustomRate: (modelId: string) => void;
+  onResetAllCustomRates: () => void;
   onExportData: () => void;
 }
 
@@ -60,13 +72,21 @@ export function UsageCostSection({
   providerUsage,
   pricingCatalog,
   costSummaries,
+  costForecast,
   currency,
   exchangeRate,
+  exchangeRateStatus,
+  monthMode,
   dailyBudgetUsd,
   monthlyBudgetUsd,
   onSetCurrency,
   onSetExchangeRate,
+  onRefreshExchangeRate,
+  onSetMonthMode,
   onSetBudgets,
+  onSetCustomRate,
+  onResetCustomRate,
+  onResetAllCustomRates,
   onExportData
 }: UsageCostSectionProps) {
   const secondaryCurrency: CurrencyCode = currency === 'USD' ? 'INR' : 'USD';
@@ -87,13 +107,22 @@ export function UsageCostSection({
 
   const today = costSummaries?.today || emptyPeriod;
   const week = costSummaries?.week || emptyPeriod;
-  const month = costSummaries?.month || emptyPeriod;
+  const month =
+    monthMode === 'calendar'
+      ? costSummaries?.calendarMonth || costSummaries?.month || emptyPeriod
+      : costSummaries?.rollingMonth || costSummaries?.month || emptyPeriod;
   const allTime = costSummaries?.allTime || emptyPeriod;
 
   const [rateDraft, setRateDraft] = useState(String(rate));
   const [dailyBudgetDraft, setDailyBudgetDraft] = useState(String(dailyBudgetUsd || 0));
   const [monthlyBudgetDraft, setMonthlyBudgetDraft] = useState(String(monthlyBudgetUsd || 0));
   const [savedNotice, setSavedNotice] = useState(false);
+
+  // Inline custom pricing editor state
+  const [editingModelId, setEditingModelId] = useState<string | null>(null);
+  const [editInRate, setEditInRate] = useState('');
+  const [editOutRate, setEditOutRate] = useState('');
+  const hasCustomRates = (pricingCatalog || []).some((m: any) => m.isCustom);
 
   // Interactive "What-If" estimator state
   const [calcInputTokens, setCalcInputTokens] = useState<number>(Math.max(10000, allTime.inputTokens || 100000));
@@ -193,7 +222,7 @@ export function UsageCostSection({
           icon={<Calendar size={15} />}
         />
         <KpiCard
-          label="This Month (30 Days)"
+          label={monthMode === 'calendar' ? 'This Month (1st–Today)' : 'This Month (30 Days)'}
           value={formatCost(month.totalUsd, currency, rate)}
           sublabel={renderPeriodSub(month)}
           accentColor="#a78bfa"
@@ -207,6 +236,124 @@ export function UsageCostSection({
           icon={<TrendingUp size={15} />}
         />
       </div>
+
+      {/* Monthly Burn-Rate Projection & Forecast */}
+      {costForecast && (
+        <div
+          className="agy-card"
+          style={{
+            marginBottom: 20,
+            borderColor:
+              monthlyBudgetUsd > 0 && costForecast.projectedMonthUsd > monthlyBudgetUsd
+                ? 'rgba(251, 113, 133, 0.35)'
+                : 'rgba(167, 139, 250, 0.28)',
+            background: 'linear-gradient(135deg, rgba(17, 24, 39, 0.96), rgba(22, 31, 50, 0.92))'
+          }}
+        >
+          <SectionHeader
+            title="Monthly Projection & Burn-Rate Forecast"
+            subtitle={
+              monthMode === 'calendar'
+                ? `Day ${costForecast.daysElapsed} of ${costForecast.daysInMonth} • ${costForecast.daysRemaining} day(s) remaining this month`
+                : `Based on rolling 30-day average projected across ${costForecast.daysInMonth} days`
+            }
+            icon={<TrendingUp size={15} />}
+            right={
+              <div style={{ display: 'inline-flex', background: 'var(--bg-canvas)', borderRadius: 8, border: '1px solid var(--border-subtle)', padding: 2 }}>
+                <button
+                  onClick={() => onSetMonthMode('rolling30')}
+                  className="agy-btn"
+                  style={{
+                    border: 'none',
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    background: monthMode === 'rolling30' ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
+                    color: monthMode === 'rolling30' ? 'var(--accent-violet)' : 'var(--text-secondary)'
+                  }}
+                >
+                  Rolling 30d
+                </button>
+                <button
+                  onClick={() => onSetMonthMode('calendar')}
+                  className="agy-btn"
+                  style={{
+                    border: 'none',
+                    padding: '4px 9px',
+                    fontSize: 11,
+                    background: monthMode === 'calendar' ? 'rgba(167, 139, 250, 0.22)' : 'transparent',
+                    color: monthMode === 'calendar' ? 'var(--accent-violet)' : 'var(--text-secondary)'
+                  }}
+                >
+                  Calendar Month
+                </button>
+              </div>
+            }
+          />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(185px, 1fr))', gap: 12 }}>
+            <div className="agy-card-nested">
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 4 }}>Avg Daily Burn</div>
+              <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: 'var(--accent-cyan)' }}>
+                {formatCost(costForecast.dailyAvgUsd, currency, rate)}
+              </div>
+              <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                ≈ {formatCost(costForecast.dailyAvgUsd, secondaryCurrency, rate)} / day
+              </div>
+            </div>
+            <div className="agy-card-nested">
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 4 }}>Projected Month-End</div>
+              <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: 'var(--accent-violet)' }}>
+                {formatCost(costForecast.projectedMonthUsd, currency, rate)}
+              </div>
+              <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                ≈ {formatCost(costForecast.projectedMonthUsd, secondaryCurrency, rate)} ({secondaryCurrency})
+              </div>
+            </div>
+            <div className="agy-card-nested">
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 4 }}>7-Day Spend Trend</div>
+              <div
+                className="tabular-nums"
+                style={{
+                  fontSize: 19,
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  color: costForecast.trendPercent > 5 ? 'var(--accent-amber)' : costForecast.trendPercent < -5 ? 'var(--accent-emerald)' : 'var(--text-primary)'
+                }}
+              >
+                {costForecast.trendPercent > 0 ? <TrendingUp size={16} /> : costForecast.trendPercent < 0 ? <TrendingDown size={16} /> : null}
+                {costForecast.trendPercent > 0 ? '+' : ''}{costForecast.trendPercent}%
+              </div>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>vs prior 7 days</div>
+            </div>
+            <div className="agy-card-nested">
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 4 }}>Budget Outlook</div>
+              {monthlyBudgetUsd > 0 ? (
+                <>
+                  <div
+                    className="tabular-nums"
+                    style={{
+                      fontSize: 16,
+                      fontWeight: 700,
+                      color: costForecast.projectedMonthUsd > monthlyBudgetUsd ? 'var(--accent-rose)' : 'var(--accent-emerald)'
+                    }}
+                  >
+                    {costForecast.projectedMonthUsd > monthlyBudgetUsd ? 'Over Budget' : 'On Track'}
+                  </div>
+                  <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    {Math.round((costForecast.projectedMonthUsd / monthlyBudgetUsd) * 100)}% of {formatCost(monthlyBudgetUsd, currency, rate)}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--text-secondary)' }}>No Limit Set</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Set a monthly budget below</div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Cost Configuration & Budget Guardrails */}
       <div className="agy-card" style={{ marginBottom: 20 }}>
@@ -255,15 +402,26 @@ export function UsageCostSection({
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12, alignItems: 'end' }}>
           <div>
             <label style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>1 USD = INR (₹)</label>
-            <input
-              type="number"
-              step="0.1"
-              min="1"
-              className="agy-input"
-              style={{ width: '100%' }}
-              value={rateDraft}
-              onChange={(e) => setRateDraft(e.target.value)}
-            />
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                type="number"
+                step="0.1"
+                min="1"
+                className="agy-input"
+                style={{ width: '100%' }}
+                value={rateDraft}
+                onChange={(e) => setRateDraft(e.target.value)}
+              />
+              <button
+                onClick={onRefreshExchangeRate}
+                disabled={exchangeRateStatus?.loading}
+                className="agy-btn"
+                title="Fetch live USD → INR exchange rate"
+                style={{ padding: '0 10px', flexShrink: 0 }}
+              >
+                <RefreshCw size={13} className={exchangeRateStatus?.loading ? 'spin' : undefined} />
+              </button>
+            </div>
           </div>
           <div>
             <label style={{ display: 'block', fontSize: 11, color: 'var(--text-secondary)', marginBottom: 4 }}>Daily Budget (USD, 0 = off)</label>
@@ -293,6 +451,14 @@ export function UsageCostSection({
             {savedNotice ? 'Saved!' : 'Save Rates & Budgets'}
           </button>
         </div>
+
+        {exchangeRateStatus && !exchangeRateStatus.loading && (
+          <div style={{ marginTop: 8, fontSize: 11, color: exchangeRateStatus.source === 'live' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+            {exchangeRateStatus.source === 'live'
+              ? `Live FX updated from ${exchangeRateStatus.provider || 'public rate API'}: 1 USD = ₹${rate}`
+              : `Offline fallback (${exchangeRateStatus.error || 'using saved rate'}): 1 USD = ₹${rate}`}
+          </div>
+        )}
 
         {(dailyBudgetUsd > 0 || monthlyBudgetUsd > 0) && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14, marginTop: 16 }}>
@@ -460,6 +626,18 @@ export function UsageCostSection({
               <button onClick={() => applyPreset(week)} className="agy-btn" style={{ padding: '4px 9px', fontSize: 11 }}>Use 7d</button>
               <button onClick={() => applyPreset(month)} className="agy-btn" style={{ padding: '4px 9px', fontSize: 11 }}>Use 30d</button>
               <button onClick={() => applyPreset(allTime)} className="agy-btn" style={{ padding: '4px 9px', fontSize: 11 }}>Use All-Time</button>
+              {hasCustomRates && (
+                <button
+                  onClick={() => {
+                    setEditingModelId(null);
+                    onResetAllCustomRates();
+                  }}
+                  className="agy-btn"
+                  style={{ padding: '4px 9px', fontSize: 11, color: 'var(--accent-amber)' }}
+                >
+                  <RotateCcw size={11} /> Reset All Rates
+                </button>
+              )}
             </div>
           }
         />
@@ -508,11 +686,13 @@ export function UsageCostSection({
                 <th>Est. Cost (USD)</th>
                 <th>Est. Cost (INR)</th>
                 <th>Comparison</th>
+                <th>Edit Rate</th>
               </tr>
             </thead>
             <tbody>
               {comparisonRows.map((row: any, idx: number) => {
                 const multiplier = cheapestUsd > 0 ? row.estUsd / cheapestUsd : 1;
+                const isEditing = editingModelId === row.id;
                 return (
                   <tr key={row.id}>
                     <td><ProviderBadge provider={row.provider} /></td>
@@ -524,8 +704,36 @@ export function UsageCostSection({
                         </span>
                       )}
                     </td>
-                    <td className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>${row.inputPerMillion.toFixed(2)}</td>
-                    <td className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>${row.outputPerMillion.toFixed(2)}</td>
+                    <td className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {isEditing ? (
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0"
+                          className="agy-input tabular-nums"
+                          style={{ width: 72, padding: '3px 6px', fontSize: 11.5 }}
+                          value={editInRate}
+                          onChange={(e) => setEditInRate(e.target.value)}
+                        />
+                      ) : (
+                        `$${row.inputPerMillion.toFixed(2)}`
+                      )}
+                    </td>
+                    <td className="tabular-nums" style={{ color: 'var(--text-secondary)' }}>
+                      {isEditing ? (
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0"
+                          className="agy-input tabular-nums"
+                          style={{ width: 72, padding: '3px 6px', fontSize: 11.5 }}
+                          value={editOutRate}
+                          onChange={(e) => setEditOutRate(e.target.value)}
+                        />
+                      ) : (
+                        `$${row.outputPerMillion.toFixed(2)}`
+                      )}
+                    </td>
                     <td className="tabular-nums" style={{ fontWeight: 700, color: currency === 'USD' ? 'var(--accent-cyan)' : 'var(--text-primary)' }}>
                       {formatCost(row.estUsd, 'USD', rate)}
                     </td>
@@ -541,6 +749,58 @@ export function UsageCostSection({
                         <span className="tabular-nums" style={{ fontSize: 11.5, color: multiplier >= 5 ? 'var(--accent-rose)' : 'var(--accent-amber)' }}>
                           {multiplier.toFixed(1)}× vs lowest
                         </span>
+                      )}
+                    </td>
+                    <td>
+                      {isEditing ? (
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            className="agy-btn agy-btn-primary"
+                            style={{ padding: '3px 8px', fontSize: 11 }}
+                            onClick={() => {
+                              const i = Number(editInRate);
+                              const o = Number(editOutRate);
+                              if (Number.isFinite(i) && i >= 0 && Number.isFinite(o) && o >= 0) {
+                                onSetCustomRate(row.id, i, o);
+                                setEditingModelId(null);
+                              }
+                            }}
+                          >
+                            Save
+                          </button>
+                          <button
+                            className="agy-btn"
+                            style={{ padding: '3px 7px', fontSize: 11 }}
+                            onClick={() => setEditingModelId(null)}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            className="agy-btn"
+                            title="Override $/1M pricing for this model"
+                            style={{ padding: '3px 7px', fontSize: 11 }}
+                            onClick={() => {
+                              setEditingModelId(row.id);
+                              setEditInRate(String(row.inputPerMillion));
+                              setEditOutRate(String(row.outputPerMillion));
+                            }}
+                          >
+                            <Pencil size={11} />
+                          </button>
+                          {row.isCustom && (
+                            <button
+                              className="agy-btn"
+                              title="Reset to default rate"
+                              style={{ padding: '3px 7px', fontSize: 11, color: 'var(--accent-amber)' }}
+                              onClick={() => onResetCustomRate(row.id)}
+                            >
+                              <RotateCcw size={11} />
+                            </button>
+                          )}
+                        </div>
                       )}
                     </td>
                   </tr>

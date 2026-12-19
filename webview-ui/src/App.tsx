@@ -78,9 +78,15 @@ export default function App() {
   const [promptSearchText, setPromptSearchText] = useState('');
   const [promptSourceFilter, setPromptSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide' | 'claude' | 'codex'>('all');
   const [promptCategoryFilter, setPromptCategoryFilter] = useState<string>('all');
-  const [promptSortBy, setPromptSortBy] = useState<'timestamp' | 'tokens' | 'score'>('timestamp');
+  const [promptSortBy, setPromptSortBy] = useState<'timestamp' | 'tokens' | 'cost' | 'score'>('timestamp');
   const [expandedPromptIdx, setExpandedPromptIdx] = useState<number | null>(null);
   const [currencyOverride, setCurrencyOverride] = useState<CurrencyCode | null>(null);
+  const [exchangeRateStatus, setExchangeRateStatus] = useState<{
+    source?: 'live' | 'fallback';
+    provider?: string;
+    error?: string;
+    loading?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -91,6 +97,13 @@ export default function App() {
         setCoachAnalysis(msg.analysis);
       } else if (msg.type === 'promptImproved') {
         setCoachImproved(msg.improved);
+      } else if (msg.type === 'exchangeRateUpdated' && msg.result) {
+        setExchangeRateStatus({
+          source: msg.result.source,
+          provider: msg.result.provider,
+          error: msg.result.error,
+          loading: false
+        });
       }
     };
 
@@ -137,7 +150,9 @@ export default function App() {
   const costSettings = data?.costSettings || {};
   const currency: CurrencyCode = currencyOverride || (costSettings.currency === 'INR' ? 'INR' : 'USD');
   const exchangeRate: number = costSettings.usdToInrRate || 86.5;
+  const monthMode: 'rolling30' | 'calendar' = costSettings.monthMode === 'calendar' ? 'calendar' : 'rolling30';
   const costSummaries = data?.costSummaries || {};
+  const costForecast = data?.costForecast || null;
   const providerUsage = data?.providerUsage || [];
   const pricingCatalog = data?.pricingCatalog || [];
   const currentModel = data?.currentModel || snap.model || 'Detecting...';
@@ -159,6 +174,27 @@ export default function App() {
 
   const handleSetExchangeRate = (rate: number) => {
     if (vscode) vscode.postMessage({ command: 'setExchangeRate', rate });
+  };
+
+  const handleRefreshExchangeRate = () => {
+    setExchangeRateStatus({ loading: true });
+    if (vscode) vscode.postMessage({ command: 'refreshExchangeRate' });
+  };
+
+  const handleSetMonthMode = (mode: 'rolling30' | 'calendar') => {
+    if (vscode) vscode.postMessage({ command: 'setMonthMode', mode });
+  };
+
+  const handleSetCustomRate = (modelId: string, inputPerMillion: number, outputPerMillion: number) => {
+    if (vscode) vscode.postMessage({ command: 'setCustomRate', modelId, inputPerMillion, outputPerMillion });
+  };
+
+  const handleResetCustomRate = (modelId: string) => {
+    if (vscode) vscode.postMessage({ command: 'resetCustomRate', modelId });
+  };
+
+  const handleResetAllCustomRates = () => {
+    if (vscode) vscode.postMessage({ command: 'resetAllCustomRates' });
   };
 
   const handleSetBudgets = (dailyUsd: number, monthlyUsd: number) => {
@@ -188,6 +224,9 @@ export default function App() {
         const tokensA = (a.estimated_input_tokens || 0) + (a.estimated_output_tokens || 0);
         const tokensB = (b.estimated_input_tokens || 0) + (b.estimated_output_tokens || 0);
         return tokensB - tokensA;
+      }
+      if (promptSortBy === 'cost') {
+        return (b.estimatedCostUsd || 0) - (a.estimatedCostUsd || 0);
       }
       if (promptSortBy === 'score') {
         return (b.prompt_score || 0) - (a.prompt_score || 0);
@@ -392,13 +431,14 @@ export default function App() {
                     <th>Model</th>
                     <th>Turns</th>
                     <th>Est. Tokens</th>
+                    <th>Est. Cost ({currency})</th>
                     <th>State</th>
                     <th>Started</th>
                   </tr>
                 </thead>
                 <tbody>
                   {sessions.length === 0 ? (
-                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No sessions recorded yet</td></tr>
+                    <tr><td colSpan={8} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No sessions recorded yet</td></tr>
                   ) : (
                     sessions.slice(0, 10).map((s: any) => {
                       const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
@@ -411,6 +451,9 @@ export default function App() {
                           <td>{s.step_count}</td>
                           <td style={{ fontWeight: 600, color: totalTokens > 30000 ? 'var(--accent-amber)' : 'var(--text-primary)' }}>
                             {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
+                          </td>
+                          <td className="tabular-nums" style={{ fontWeight: 600, color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+                            {s.estimatedCostUsd ? formatCost(s.estimatedCostUsd, currency, exchangeRate) : '--'}
                           </td>
                           <td>
                             <span
@@ -444,13 +487,21 @@ export default function App() {
           providerUsage={providerUsage}
           pricingCatalog={pricingCatalog}
           costSummaries={costSummaries}
+          costForecast={costForecast}
           currency={currency}
           exchangeRate={exchangeRate}
+          exchangeRateStatus={exchangeRateStatus}
+          monthMode={monthMode}
           dailyBudgetUsd={costSettings.dailyBudgetUsd || 0}
           monthlyBudgetUsd={costSettings.monthlyBudgetUsd || 0}
           onSetCurrency={handleSetCurrency}
           onSetExchangeRate={handleSetExchangeRate}
+          onRefreshExchangeRate={handleRefreshExchangeRate}
+          onSetMonthMode={handleSetMonthMode}
           onSetBudgets={handleSetBudgets}
+          onSetCustomRate={handleSetCustomRate}
+          onResetCustomRate={handleResetCustomRate}
+          onResetAllCustomRates={handleResetAllCustomRates}
           onExportData={handleExportData}
         />
       )}
@@ -561,6 +612,7 @@ export default function App() {
                   <select className="agy-select" value={promptSortBy} onChange={(e: any) => setPromptSortBy(e.target.value)}>
                     <option value="timestamp">Newest First</option>
                     <option value="tokens">Highest Tokens</option>
+                    <option value="cost">Highest Cost</option>
                     <option value="score">Highest Score</option>
                   </select>
                 </div>
@@ -575,6 +627,7 @@ export default function App() {
                     <th>Prompt</th>
                     <th>Category</th>
                     <th>Est. Tokens</th>
+                    <th>Est. Cost ({currency})</th>
                     <th>Score</th>
                     <th>Missing</th>
                     <th>Time</th>
@@ -582,7 +635,7 @@ export default function App() {
                 </thead>
                 <tbody>
                   {filteredPrompts.length === 0 ? (
-                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching prompts found</td></tr>
+                    <tr><td colSpan={8} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching prompts found</td></tr>
                   ) : (
                     filteredPrompts.map((p: any, idx: number) => {
                       const isExpanded = expandedPromptIdx === idx;
@@ -613,6 +666,9 @@ export default function App() {
                                 </span>
                               )}
                             </td>
+                            <td className="tabular-nums" style={{ fontWeight: 600, color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+                              {p.estimatedCostUsd ? formatCost(p.estimatedCostUsd, currency, exchangeRate) : '--'}
+                            </td>
                             <td>
                               <ScorePill score={p.prompt_score} />
                               {isQuickWin && (
@@ -629,7 +685,7 @@ export default function App() {
 
                           {isExpanded && (
                             <tr style={{ background: 'rgba(15, 23, 42, 0.6)' }}>
-                              <td colSpan={7} style={{ padding: 16 }}>
+                              <td colSpan={8} style={{ padding: 16 }}>
                                 <div style={{ marginBottom: 12 }}>
                                   <strong style={{ color: 'var(--text-primary)' }}>Full Prompt</strong>
                                   <div className="agy-card-nested" style={{ marginTop: 6, fontFamily: 'monospace', fontSize: 12, whiteSpace: 'pre-wrap' }}>
@@ -638,9 +694,19 @@ export default function App() {
                                 </div>
 
                                 <div className="tabular-nums" style={{ display: 'flex', gap: 18, marginBottom: 12, flexWrap: 'wrap', fontSize: 12 }}>
+                                  <div><span style={{ color: 'var(--text-secondary)' }}>Model: </span><strong>{p.model || 'Unknown'}</strong></div>
                                   <div><span style={{ color: 'var(--text-secondary)' }}>Input: </span><strong>{inputTk.toLocaleString()}</strong></div>
                                   <div><span style={{ color: 'var(--text-secondary)' }}>Output: </span><strong>{outputTk.toLocaleString()}</strong></div>
                                   <div><span style={{ color: 'var(--text-secondary)' }}>Total: </span><strong style={{ color: 'var(--accent-cyan)' }}>{totalTk.toLocaleString()}</strong></div>
+                                  <div>
+                                    <span style={{ color: 'var(--text-secondary)' }}>Est. Cost: </span>
+                                    <strong style={{ color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+                                      {formatCost(p.estimatedCostUsd || 0, currency, exchangeRate)}
+                                    </strong>
+                                    <span style={{ color: 'var(--text-muted)', marginLeft: 4 }}>
+                                      (In {formatCost(p.inputUsd || 0, currency, exchangeRate)} / Out {formatCost(p.outputUsd || 0, currency, exchangeRate)})
+                                    </span>
+                                  </div>
                                   <div><span style={{ color: 'var(--text-secondary)' }}>Words: </span><strong>{p.word_count || p.prompt.split(/\s+/).filter(Boolean).length}</strong></div>
                                 </div>
 
@@ -743,6 +809,7 @@ export default function App() {
                     <th>Model</th>
                     <th>Turns</th>
                     <th>Total Tokens</th>
+                    <th>Est. Cost ({currency})</th>
                     <th>Efficiency</th>
                     <th>State</th>
                     <th>Started</th>
@@ -750,7 +817,7 @@ export default function App() {
                 </thead>
                 <tbody>
                   {filteredConvs.length === 0 ? (
-                    <tr><td colSpan={9} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching conversations found</td></tr>
+                    <tr><td colSpan={10} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No matching conversations found</td></tr>
                   ) : (
                     filteredConvs.map((s: any) => {
                       const totalTokens = (s.total_estimated_input_tokens || 0) + (s.total_estimated_output_tokens || 0);
@@ -779,6 +846,9 @@ export default function App() {
                           <td>{s.step_count}</td>
                           <td style={{ fontWeight: 600, color: totalTokens > 30000 ? 'var(--accent-rose)' : 'var(--text-primary)' }}>
                             {totalTokens > 0 ? totalTokens.toLocaleString() : '--'}
+                          </td>
+                          <td className="tabular-nums" style={{ fontWeight: 600, color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+                            {s.estimatedCostUsd ? formatCost(s.estimatedCostUsd, currency, exchangeRate) : '--'}
                           </td>
                           <td>
                             <span className="agy-badge" style={{ background: `${effColor}22`, color: effColor }}>

@@ -36,6 +36,20 @@ export interface CategoryUsageSummary {
   totalInr: number;
 }
 
+export interface CostForecastSummary {
+  monthMode: 'rolling30' | 'calendar';
+  daysElapsed: number;
+  daysInMonth: number;
+  daysRemaining: number;
+  currentSpendUsd: number;
+  currentSpendInr: number;
+  dailyAvgUsd: number;
+  dailyAvgInr: number;
+  projectedMonthUsd: number;
+  projectedMonthInr: number;
+  trendPercent: number;
+}
+
 export class UsageRepository {
   constructor(private db: IDatabase) {}
 
@@ -446,8 +460,66 @@ export class UsageRepository {
     return this.getPeriodCostSummary(thirtyDaysAgo, { exact: false, costOptions });
   }
 
+  public getCalendarMonthCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
+    const now = new Date();
+    const firstOfMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}-01`;
+    return this.getPeriodCostSummary(firstOfMonth, { exact: false, costOptions });
+  }
+
   public getAllTimeCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
     return this.getPeriodCostSummary(undefined, { costOptions });
+  }
+
+  /**
+   * Computes daily burn rate, month-end cost projection, and 7-day-over-prior-7-day spend trend.
+   */
+  public getCostForecast(
+    monthMode: 'rolling30' | 'calendar' = 'rolling30',
+    costOptions?: CostCalcOptions
+  ): CostForecastSummary {
+    const rate = this.getEffectiveRate(costOptions);
+    const now = new Date();
+    const daysInMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+    const calendarElapsed = Math.max(1, now.getUTCDate());
+    const daysRemaining = Math.max(0, daysInMonth - calendarElapsed);
+
+    const summary =
+      monthMode === 'calendar'
+        ? this.getCalendarMonthCostSummary(costOptions)
+        : this.getMonthCostSummary(costOptions);
+    const daysElapsed = monthMode === 'calendar' ? calendarElapsed : 30;
+    const dailyAvgUsd = summary.totalUsd / Math.max(1, daysElapsed);
+    const projectedMonthUsd =
+      monthMode === 'calendar'
+        ? summary.totalUsd + dailyAvgUsd * daysRemaining
+        : dailyAvgUsd * daysInMonth;
+
+    // Trend: last 7 days vs prior 7 days using daily aggregates
+    const last14 = this.getDailyUsage(14, costOptions);
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const recent7Usd = last14
+      .filter((d) => d.date >= sevenDaysAgo)
+      .reduce((sum, d) => sum + (d.totalUsd || 0), 0);
+    const prev7Usd = last14
+      .filter((d) => d.date >= fourteenDaysAgo && d.date < sevenDaysAgo)
+      .reduce((sum, d) => sum + (d.totalUsd || 0), 0);
+    const trendPercent =
+      prev7Usd > 0 ? Math.round(((recent7Usd - prev7Usd) / prev7Usd) * 100) : 0;
+
+    return {
+      monthMode,
+      daysElapsed,
+      daysInMonth,
+      daysRemaining,
+      currentSpendUsd: summary.totalUsd,
+      currentSpendInr: summary.totalUsd * rate,
+      dailyAvgUsd,
+      dailyAvgInr: dailyAvgUsd * rate,
+      projectedMonthUsd,
+      projectedMonthInr: projectedMonthUsd * rate,
+      trendPercent
+    };
   }
 
   public getTodaySummary(): { requests: number; tokens: number; avgContext: number } {

@@ -31,6 +31,7 @@ export interface ExtensionSettings {
   cost: {
     currency: CurrencyCode;
     usdToInrRate: number;
+    monthMode: 'rolling30' | 'calendar';
     dailyBudgetUsd: number;
     monthlyBudgetUsd: number;
     customRates: Record<string, CustomModelRate>;
@@ -77,6 +78,7 @@ export class SettingsService {
       cost: {
         currency: config.get<CurrencyCode>('cost.currency', 'USD') === 'INR' ? 'INR' : 'USD',
         usdToInrRate: Math.max(1, config.get<number>('cost.usdToInrRate', DEFAULT_USD_TO_INR_RATE)),
+        monthMode: config.get<'rolling30' | 'calendar'>('cost.monthMode', 'rolling30') === 'calendar' ? 'calendar' : 'rolling30',
         dailyBudgetUsd: Math.max(0, config.get<number>('cost.dailyBudgetUsd', 0)),
         monthlyBudgetUsd: Math.max(0, config.get<number>('cost.monthlyBudgetUsd', 0)),
         customRates: config.get<Record<string, CustomModelRate>>('cost.customRates', {}) || {}
@@ -103,6 +105,30 @@ export class SettingsService {
     const config = vscode.workspace.getConfiguration(this.CONFIG_SECTION);
     await config.update('cost.dailyBudgetUsd', Math.max(0, dailyUsd), vscode.ConfigurationTarget.Global);
     await config.update('cost.monthlyBudgetUsd', Math.max(0, monthlyUsd), vscode.ConfigurationTarget.Global);
+  }
+
+  public static async setMonthMode(mode: 'rolling30' | 'calendar'): Promise<void> {
+    const config = vscode.workspace.getConfiguration(this.CONFIG_SECTION);
+    await config.update('cost.monthMode', mode, vscode.ConfigurationTarget.Global);
+  }
+
+  public static async setCustomModelRate(modelId: string, rate: CustomModelRate | null): Promise<void> {
+    const config = vscode.workspace.getConfiguration(this.CONFIG_SECTION);
+    const current = { ...(config.get<Record<string, CustomModelRate>>('cost.customRates', {}) || {}) };
+    if (rate === null) {
+      delete current[modelId];
+    } else {
+      current[modelId] = {
+        inputPerMillion: Math.max(0, rate.inputPerMillion),
+        outputPerMillion: Math.max(0, rate.outputPerMillion)
+      };
+    }
+    await config.update('cost.customRates', current, vscode.ConfigurationTarget.Global);
+  }
+
+  public static async resetCustomRates(): Promise<void> {
+    const config = vscode.workspace.getConfiguration(this.CONFIG_SECTION);
+    await config.update('cost.customRates', {}, vscode.ConfigurationTarget.Global);
   }
 
   public static async getApiKey(secretStorage: vscode.SecretStorage, provider: string): Promise<string | undefined> {

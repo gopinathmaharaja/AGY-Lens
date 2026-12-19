@@ -160,7 +160,10 @@ export class SyncService {
       };
       const todayCost = this.usageRepo.getTodayCostSummary(costOptions);
       const weekCost = this.usageRepo.getWeekCostSummary(costOptions);
-      const monthCost = this.usageRepo.getMonthCostSummary(costOptions);
+      const monthCost =
+        settings.cost.monthMode === 'calendar'
+          ? this.usageRepo.getCalendarMonthCostSummary(costOptions)
+          : this.usageRepo.getMonthCostSummary(costOptions);
       const allTimeCost = this.usageRepo.getAllTimeCostSummary(costOptions);
 
       let activeTurnCount = 0;

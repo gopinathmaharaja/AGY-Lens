@@ -198,5 +198,19 @@ describe('UsageRepository Token Metrics (Phase 4)', () => {
     expect(daily.length).toBeGreaterThan(0);
     expect(daily[0].totalUsd).toBeGreaterThan(0);
     expect(daily[0].totalInr).toBeCloseTo((daily[0].totalUsd || 0) * 86, 5);
+
+    const calMonth = usageRepo.getCalendarMonthCostSummary(opts);
+    expect(calMonth.totalTokens).toBeGreaterThanOrEqual(today.totalTokens);
+    expect(calMonth.totalInr).toBeCloseTo(calMonth.totalUsd * 86, 5);
+
+    const calForecast = usageRepo.getCostForecast('calendar', opts);
+    expect(calForecast.monthMode).toBe('calendar');
+    expect(calForecast.daysInMonth).toBeGreaterThanOrEqual(28);
+    expect(calForecast.projectedMonthUsd).toBeGreaterThanOrEqual(calForecast.currentSpendUsd);
+
+    const rollingForecast = usageRepo.getCostForecast('rolling30', opts);
+    expect(rollingForecast.monthMode).toBe('rolling30');
+    expect(rollingForecast.daysElapsed).toBe(30);
+    expect(rollingForecast.projectedMonthInr).toBeCloseTo(rollingForecast.projectedMonthUsd * 86, 5);
   });
 });

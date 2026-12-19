@@ -14,6 +14,7 @@ import { ModelRecommendationEngine } from '../recommendations/modelRecommendatio
 import { AntigravityCollector } from '../collectors/antigravityCollector';
 import { SettingsService } from '../services/settingsService';
 import { CostCalculator } from '../services/costCalculator';
+import { ExchangeRateService } from '../services/exchangeRateService';
 
 export class DashboardPanel {
   public static currentPanel: DashboardPanel | undefined;
@@ -151,6 +152,56 @@ export class DashboardPanel {
             }
             break;
           }
+          case 'refreshExchangeRate': {
+            const currentSettings = SettingsService.getSettings();
+            const result = await ExchangeRateService.fetchUsdToInr(currentSettings.cost.usdToInrRate);
+            if (result.source === 'live') {
+              await SettingsService.setUsdToInrRate(result.rate);
+              await this.syncService.sync();
+            }
+            this.postMessage({ type: 'exchangeRateUpdated', result });
+            await this.sendData();
+            break;
+          }
+          case 'setMonthMode': {
+            if (message.mode === 'rolling30' || message.mode === 'calendar') {
+              await SettingsService.setMonthMode(message.mode);
+              await this.sendData();
+            }
+            break;
+          }
+          case 'setCustomRate': {
+            const modelId = typeof message.modelId === 'string' ? message.modelId.trim() : '';
+            const inputPerMillion = Number(message.inputPerMillion);
+            const outputPerMillion = Number(message.outputPerMillion);
+            if (
+              modelId &&
+              Number.isFinite(inputPerMillion) &&
+              inputPerMillion >= 0 &&
+              Number.isFinite(outputPerMillion) &&
+              outputPerMillion >= 0
+            ) {
+              await SettingsService.setCustomModelRate(modelId, { inputPerMillion, outputPerMillion });
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'resetCustomRate': {
+            const modelId = typeof message.modelId === 'string' ? message.modelId.trim() : '';
+            if (modelId) {
+              await SettingsService.setCustomModelRate(modelId, null);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'resetAllCustomRates': {
+            await SettingsService.resetCustomRates();
+            await this.syncService.sync();
+            await this.sendData();
+            break;
+          }
           case 'setBudgets': {
             const dailyUsd = Number(message.dailyBudgetUsd);
             const monthlyUsd = Number(message.monthlyBudgetUsd);
@@ -200,8 +251,11 @@ export class DashboardPanel {
     const snapshot = this.syncService.getLastSnapshot();
     const todayCost = this.usageRepo.getTodayCostSummary(costOptions);
     const weekCost = this.usageRepo.getWeekCostSummary(costOptions);
-    const monthCost = this.usageRepo.getMonthCostSummary(costOptions);
+    const rollingMonthCost = this.usageRepo.getMonthCostSummary(costOptions);
+    const calendarMonthCost = this.usageRepo.getCalendarMonthCostSummary(costOptions);
+    const monthCost = settings.cost.monthMode === 'calendar' ? calendarMonthCost : rollingMonthCost;
     const allTimeCost = this.usageRepo.getAllTimeCostSummary(costOptions);
+    const costForecast = this.usageRepo.getCostForecast(settings.cost.monthMode, costOptions);
     const todaySummary = { requests: todayCost.requests, tokens: todayCost.totalTokens, avgContext: 0 };
     const weekSummary = { requests: weekCost.requests, tokens: weekCost.totalTokens };
     const availableModels = await this.antigravityCollector.fetchAvailableModels();
@@ -219,8 +273,44 @@ export class DashboardPanel {
     const currentModel = this.antigravityCollector.getCurrentModel(modelUsage[0]?.model);
     const usageBySource = this.usageRepo.getUsageBySource();
     const tokensByCategory = this.usageRepo.getTokensByCategory(costOptions);
-    const recentPrompts = this.promptRepo.getRecent(500);
-    const recentSessions = this.sessionRepo.getRecent(100);
+    const rawPrompts = this.promptRepo.getRecent(500);
+    const rawSessions = this.sessionRepo.getRecent(100);
+
+    const sessionModelMap = new Map<string, string>();
+    const recentSessions = rawSessions.map((s) => {
+      sessionModelMap.set(s.conversation_id, s.model || 'Unknown');
+      const cost = CostCalculator.calculateCost(
+        s.total_estimated_input_tokens || 0,
+        s.total_estimated_output_tokens || 0,
+        s.model || 'Unknown',
+        costOptions
+      );
+      return {
+        ...s,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        estimatedCostUsd: cost.totalUsd,
+        estimatedCostInr: cost.totalInr
+      };
+    });
+
+    const recentPrompts = rawPrompts.map((p) => {
+      const model = sessionModelMap.get(p.session_id) || 'Unknown';
+      const cost = CostCalculator.calculateCost(
+        p.estimated_input_tokens || 0,
+        p.estimated_output_tokens || 0,
+        model,
+        costOptions
+      );
+      return {
+        ...p,
+        model,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        estimatedCostUsd: cost.totalUsd,
+        estimatedCostInr: cost.totalInr
+      };
+    });
     const expensivePrompts = this.promptRepo.getExpensivePrompts(20000, 10);
     const categoryDistribution = this.promptRepo.getCategoryDistribution();
     const avgScore = this.promptRepo.getAverageScore();
@@ -257,8 +347,11 @@ export class DashboardPanel {
           today: todayCost,
           week: weekCost,
           month: monthCost,
+          rollingMonth: rollingMonthCost,
+          calendarMonth: calendarMonthCost,
           allTime: allTimeCost
         },
+        costForecast,
         providerUsage,
         pricingCatalog,
         modelComparison,

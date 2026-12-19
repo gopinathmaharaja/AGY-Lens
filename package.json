@@ -211,6 +211,15 @@
           "default": 86.5,
           "description": "Exchange rate used to convert USD token cost estimates to INR."
         },
+        "antigravity.cost.monthMode": {
+          "type": "string",
+          "enum": [
+            "rolling30",
+            "calendar"
+          ],
+          "default": "rolling30",
+          "description": "Whether monthly usage aggregates the rolling last 30 days or the current calendar month (1st to today)."
+        },
         "antigravity.cost.dailyBudgetUsd": {
           "type": "number",
           "default": 0,
