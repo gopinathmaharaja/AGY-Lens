@@ -3,10 +3,25 @@ import { PromptRepository } from '../database/repositories/promptRepository';
 import { UsageRepository } from '../database/repositories/usageRepository';
 import { SessionRepository } from '../database/repositories/sessionRepository';
 import { SecretRedactor } from './secretRedactor';
+import { CostCalculator, CurrencyCode, CustomModelRate, DEFAULT_USD_TO_INR_RATE } from './costCalculator';
+
+export interface ExportCostOptions {
+  currency?: CurrencyCode;
+  exchangeRate?: number;
+  customRates?: Record<string, CustomModelRate>;
+}
 
 export interface ExportDataPayload {
   version: string;
   exportedAt: string;
+  costSummary?: {
+    currency: CurrencyCode;
+    usdToInrRate: number;
+    today: any;
+    week: any;
+    month: any;
+    allTime: any;
+  };
   sessions: any[];
   prompts: any[];
   usage: any[];
@@ -21,11 +36,16 @@ export class ExportService {
 
   public async exportToJson(
     outputPath: string,
-    options: { includePrompts: boolean; redactSecrets: boolean } = { includePrompts: true, redactSecrets: true }
+    options: { includePrompts: boolean; redactSecrets: boolean } = { includePrompts: true, redactSecrets: true },
+    costOptions?: ExportCostOptions
   ): Promise<void> {
+    const rate = costOptions?.exchangeRate || DEFAULT_USD_TO_INR_RATE;
+    const currency: CurrencyCode = costOptions?.currency || 'USD';
+    const calcOpts = { exchangeRate: rate, customRates: costOptions?.customRates };
+
     const sessions = this.sessionRepo.getRecent(1000);
     let prompts = options.includePrompts ? this.promptRepo.getRecent(5000) : [];
-    const usage = this.usageRepo.getDailyUsage(365);
+    const usage = this.usageRepo.getDailyUsage(365, calcOpts);
 
     if (options.redactSecrets && options.includePrompts) {
       prompts = prompts.map((p) => ({
@@ -35,8 +55,16 @@ export class ExportService {
     }
 
     const payload: ExportDataPayload = {
-      version: '1.0',
+      version: '1.1',
       exportedAt: new Date().toISOString(),
+      costSummary: {
+        currency,
+        usdToInrRate: rate,
+        today: this.usageRepo.getTodayCostSummary(calcOpts),
+        week: this.usageRepo.getWeekCostSummary(calcOpts),
+        month: this.usageRepo.getMonthCostSummary(calcOpts),
+        allTime: this.usageRepo.getAllTimeCostSummary(calcOpts)
+      },
       sessions,
       prompts,
       usage
@@ -45,7 +73,9 @@ export class ExportService {
     fs.writeFileSync(outputPath, JSON.stringify(payload, null, 2), 'utf-8');
   }
 
-  public async exportToCsv(outputPath: string): Promise<void> {
+  public async exportToCsv(outputPath: string, costOptions?: ExportCostOptions): Promise<void> {
+    const rate = costOptions?.exchangeRate || DEFAULT_USD_TO_INR_RATE;
+    const calcOpts = { exchangeRate: rate, customRates: costOptions?.customRates };
     const prompts = this.promptRepo.getRecent(10000);
     const sessions = this.sessionRepo.getRecent(1000);
     const sessionMap = new Map<string, { model: string; workspace: string }>();
@@ -62,6 +92,8 @@ export class ExportService {
       'input_tokens',
       'output_tokens',
       'total_tokens',
+      'cost_usd',
+      'cost_inr',
       'model',
       'workspace'
     ];
@@ -74,6 +106,7 @@ export class ExportService {
       const inputTk = p.estimated_input_tokens || 0;
       const outputTk = p.estimated_output_tokens || 0;
       const totalTk = inputTk + outputTk;
+      const cost = CostCalculator.calculateCost(inputTk, outputTk, meta.model, calcOpts);
 
       lines.push(
         [
@@ -85,6 +118,8 @@ export class ExportService {
           inputTk,
           outputTk,
           totalTk,
+          cost.totalUsd.toFixed(6),
+          cost.totalInr.toFixed(4),
           meta.model,
           safeWorkspace
         ].join(',')
@@ -94,38 +129,69 @@ export class ExportService {
     fs.writeFileSync(outputPath, lines.join('\n'), 'utf-8');
   }
 
-  public async exportToMarkdown(outputPath: string): Promise<void> {
-    const todaySummary = this.usageRepo.getTodaySummary();
-    const weekSummary = this.usageRepo.getWeekSummary();
-    const dailyUsage = this.usageRepo.getDailyUsage(14);
-    const modelUsage = this.usageRepo.getModelUsage();
+  public async exportToMarkdown(outputPath: string, costOptions?: ExportCostOptions): Promise<void> {
+    const rate = costOptions?.exchangeRate || DEFAULT_USD_TO_INR_RATE;
+    const calcOpts = { exchangeRate: rate, customRates: costOptions?.customRates };
+
+    const todayCost = this.usageRepo.getTodayCostSummary(calcOpts);
+    const weekCost = this.usageRepo.getWeekCostSummary(calcOpts);
+    const monthCost = this.usageRepo.getMonthCostSummary(calcOpts);
+    const totalCost = this.usageRepo.getAllTimeCostSummary(calcOpts);
+    const dailyUsage = this.usageRepo.getDailyUsage(14, calcOpts);
+    const modelUsage = this.usageRepo.getModelUsage(calcOpts);
+    const providerUsage = this.usageRepo.getUsageByProvider(calcOpts);
     const usageBySource = this.usageRepo.getUsageBySource();
     const expensivePrompts = this.promptRepo.getExpensivePrompts(20000, 5);
 
+    const fmtPair = (usd: number) =>
+      `${CostCalculator.formatCurrency(usd, 'USD', rate)} (${CostCalculator.formatCurrency(usd, 'INR', rate)})`;
+
     let md = `# Antigravity Usage Intelligence Report\n\n`;
-    md += `*Generated: ${new Date().toLocaleString()}*\n\n`;
+    md += `*Generated: ${new Date().toLocaleString()} | FX Rate: 1 USD = ₹${rate}*\n\n`;
     md += `## 1. Executive Summary\n\n`;
-    md += `- **Today's Tokens:** ${(todaySummary.tokens || 0).toLocaleString()} across ${todaySummary.requests || 0} prompts\n`;
-    md += `- **This Week's Tokens:** ${(weekSummary.tokens || 0).toLocaleString()} across ${weekSummary.requests || 0} prompts\n`;
+    md += `| Period | Prompts | Input Tokens | Output Tokens | Total Tokens | Est. Cost (USD / INR) |\n`;
+    md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+    md += `| **Today** | ${todayCost.requests} | ${todayCost.inputTokens.toLocaleString()} | ${todayCost.outputTokens.toLocaleString()} | **${todayCost.totalTokens.toLocaleString()}** | ${fmtPair(todayCost.totalUsd)} |\n`;
+    md += `| **Last 7 Days** | ${weekCost.requests} | ${weekCost.inputTokens.toLocaleString()} | ${weekCost.outputTokens.toLocaleString()} | **${weekCost.totalTokens.toLocaleString()}** | ${fmtPair(weekCost.totalUsd)} |\n`;
+    md += `| **Last 30 Days** | ${monthCost.requests} | ${monthCost.inputTokens.toLocaleString()} | ${monthCost.outputTokens.toLocaleString()} | **${monthCost.totalTokens.toLocaleString()}** | ${fmtPair(monthCost.totalUsd)} |\n`;
+    md += `| **All-Time Total** | ${totalCost.requests} | ${totalCost.inputTokens.toLocaleString()} | ${totalCost.outputTokens.toLocaleString()} | **${totalCost.totalTokens.toLocaleString()}** | ${fmtPair(totalCost.totalUsd)} |\n\n`;
     md += `- **Average Prompt Score:** ${this.promptRepo.getAverageScore()}/100\n\n`;
 
     md += `## 2. Multi-Source Distribution\n\n`;
     md += `| Source | Prompts | Input Tokens | Output Tokens | Total Tokens |\n`;
     md += `| :--- | :--- | :--- | :--- | :--- |\n`;
     for (const s of usageBySource) {
-      const label = s.source === 'ide' ? '💻 IDE' : s.source === 'app' ? '🖥️ Desktop App' : '📟 Terminal CLI';
+      const label =
+        s.source === 'ide'
+          ? 'IDE'
+          : s.source === 'app'
+          ? 'Desktop App'
+          : s.source === 'claude'
+          ? 'Claude Code'
+          : s.source === 'codex'
+          ? 'OpenAI Codex / ChatGPT'
+          : 'Terminal CLI';
       md += `| ${label} | ${s.promptCount} | ${s.inputTokens.toLocaleString()} | ${s.outputTokens.toLocaleString()} | **${s.totalTokens.toLocaleString()}** |\n`;
     }
 
-    md += `\n## 3. Models Usage\n\n`;
-    md += `| Model | Requests | Percentage | Input Tokens | Output Tokens |\n`;
-    md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+    if (providerUsage.length > 0) {
+      md += `\n## 3. AI Provider Cost Breakdown\n\n`;
+      md += `| Provider | Prompts | Input Tokens | Output Tokens | Est. Cost (USD / INR) |\n`;
+      md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+      for (const p of providerUsage) {
+        md += `| ${p.provider.toUpperCase()} | ${p.promptCount} | ${p.inputTokens.toLocaleString()} | ${p.outputTokens.toLocaleString()} | ${fmtPair(p.totalUsd)} |\n`;
+      }
+    }
+
+    md += `\n## 4. Models Usage\n\n`;
+    md += `| Model | Requests | Percentage | Input Tokens | Output Tokens | Est. Cost (USD / INR) |\n`;
+    md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
     for (const m of modelUsage) {
-      md += `| ${m.model} | ${m.requestCount} | ${m.percentage}% | ${m.inputTokens.toLocaleString()} | ${m.outputTokens.toLocaleString()} |\n`;
+      md += `| ${m.model} | ${m.requestCount} | ${m.percentage}% | ${m.inputTokens.toLocaleString()} | ${m.outputTokens.toLocaleString()} | ${fmtPair(m.totalUsd || 0)} |\n`;
     }
 
     if (expensivePrompts.length > 0) {
-      md += `\n## 4. Top Token-Heavy Invocations\n\n`;
+      md += `\n## 5. Top Token-Heavy Invocations\n\n`;
       md += `| Source | Prompt (Excerpt) | Category | Est. Tokens |\n`;
       md += `| :--- | :--- | :--- | :--- |\n`;
       for (const p of expensivePrompts) {
@@ -135,11 +201,11 @@ export class ExportService {
       }
     }
 
-    md += `\n## 5. Daily Usage (Last 14 Days)\n\n`;
-    md += `| Date | Prompts | Input Tokens | Output Tokens | Total Tokens | Avg Cost/Prompt |\n`;
+    md += `\n## 6. Daily Usage (Last 14 Days)\n\n`;
+    md += `| Date | Prompts | Input Tokens | Output Tokens | Total Tokens | Est. Cost (USD / INR) |\n`;
     md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
     for (const d of dailyUsage) {
-      md += `| ${d.date} | ${d.requestCount} | ${d.inputTokens.toLocaleString()} | ${d.outputTokens.toLocaleString()} | **${d.totalTokens.toLocaleString()}** | ${d.avgTokensPerRequest?.toLocaleString() || 0} tk |\n`;
+      md += `| ${d.date} | ${d.requestCount} | ${d.inputTokens.toLocaleString()} | ${d.outputTokens.toLocaleString()} | **${d.totalTokens.toLocaleString()}** | ${fmtPair(d.totalUsd || 0)} |\n`;
     }
 
     fs.writeFileSync(outputPath, md, 'utf-8');

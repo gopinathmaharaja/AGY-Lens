@@ -12,6 +12,8 @@ import { PromptAnalyzer } from '../analytics/promptAnalyzer';
 import { PromptImprover } from '../analytics/promptImprover';
 import { ModelRecommendationEngine } from '../recommendations/modelRecommendation';
 import { AntigravityCollector } from '../collectors/antigravityCollector';
+import { SettingsService } from '../services/settingsService';
+import { CostCalculator } from '../services/costCalculator';
 
 export class DashboardPanel {
   public static currentPanel: DashboardPanel | undefined;
@@ -133,6 +135,34 @@ export class DashboardPanel {
             await vscode.env.clipboard.writeText(message.text);
             vscode.window.showInformationMessage('Copied to clipboard!');
             break;
+          case 'setCurrency':
+            if (message.currency === 'USD' || message.currency === 'INR') {
+              await SettingsService.setCurrency(message.currency);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          case 'setExchangeRate': {
+            const parsedRate = Number(message.rate);
+            if (Number.isFinite(parsedRate) && parsedRate > 0) {
+              await SettingsService.setUsdToInrRate(parsedRate);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'setBudgets': {
+            const dailyUsd = Number(message.dailyBudgetUsd);
+            const monthlyUsd = Number(message.monthlyBudgetUsd);
+            if (Number.isFinite(dailyUsd) && dailyUsd >= 0 && Number.isFinite(monthlyUsd) && monthlyUsd >= 0) {
+              await SettingsService.setBudgets(dailyUsd, monthlyUsd);
+              await this.sendData();
+            }
+            break;
+          }
+          case 'exportData':
+            await vscode.commands.executeCommand('antigravity.exportData');
+            break;
         }
       },
       null,
@@ -162,16 +192,33 @@ export class DashboardPanel {
 
   public async sendData(): Promise<void> {
     if (this.isDisposed) return;
+    const settings = SettingsService.getSettings();
+    const costOptions = {
+      exchangeRate: settings.cost.usdToInrRate,
+      customRates: settings.cost.customRates
+    };
     const snapshot = this.syncService.getLastSnapshot();
-    const todaySummary = this.usageRepo.getTodaySummary();
-    const weekSummary = this.usageRepo.getWeekSummary();
+    const todayCost = this.usageRepo.getTodayCostSummary(costOptions);
+    const weekCost = this.usageRepo.getWeekCostSummary(costOptions);
+    const monthCost = this.usageRepo.getMonthCostSummary(costOptions);
+    const allTimeCost = this.usageRepo.getAllTimeCostSummary(costOptions);
+    const todaySummary = { requests: todayCost.requests, tokens: todayCost.totalTokens, avgContext: 0 };
+    const weekSummary = { requests: weekCost.requests, tokens: weekCost.totalTokens };
     const availableModels = await this.antigravityCollector.fetchAvailableModels();
     if (this.isDisposed) return;
-    const dailyUsage = this.usageRepo.getDailyUsage(30);
-    const modelUsage = this.usageRepo.getModelUsage();
+    const dailyUsage = this.usageRepo.getDailyUsage(30, costOptions);
+    const modelUsage = this.usageRepo.getModelUsage(costOptions);
+    const providerUsage = this.usageRepo.getUsageByProvider(costOptions);
+    const pricingCatalog = CostCalculator.getBenchmarkCatalog(settings.cost.customRates);
+    const modelComparison = CostCalculator.compareModels(
+      allTimeCost.inputTokens,
+      allTimeCost.outputTokens,
+      allTimeCost.totalUsd,
+      costOptions
+    );
     const currentModel = this.antigravityCollector.getCurrentModel(modelUsage[0]?.model);
     const usageBySource = this.usageRepo.getUsageBySource();
-    const tokensByCategory = this.usageRepo.getTokensByCategory();
+    const tokensByCategory = this.usageRepo.getTokensByCategory(costOptions);
     const recentPrompts = this.promptRepo.getRecent(500);
     const recentSessions = this.sessionRepo.getRecent(100);
     const expensivePrompts = this.promptRepo.getExpensivePrompts(20000, 10);
@@ -205,6 +252,16 @@ export class DashboardPanel {
       type: 'dashboardData',
       payload: {
         snapshot,
+        costSettings: settings.cost,
+        costSummaries: {
+          today: todayCost,
+          week: weekCost,
+          month: monthCost,
+          allTime: allTimeCost
+        },
+        providerUsage,
+        pricingCatalog,
+        modelComparison,
         todaySummary,
         weekSummary,
         currentModel,
@@ -707,7 +764,7 @@ export class DashboardPanel {
       const week = data.weekSummary || {};
 
       const modelEl = document.getElementById('val-model');
-      if (modelEl) modelEl.textContent = data.currentModel || snap.model || 'Gemini 3.8 Flash';
+      if (modelEl) modelEl.textContent = data.currentModel || snap.model || 'Unknown';
 
       const stateEl = document.getElementById('val-agent-state');
       if (stateEl) stateEl.textContent = 'Runtime: ' + (snap.agentState || 'IDLE');

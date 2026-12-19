@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { ExportService } from '../services/exportService';
+import { SettingsService } from '../services/settingsService';
 
 export async function exportDataCommand(exportService: ExportService): Promise<void> {
   const format = await vscode.window.showQuickPick(
@@ -22,12 +23,18 @@ export async function exportDataCommand(exportService: ExportService): Promise<v
   if (!uri) return;
 
   try {
+    const costSettings = SettingsService.getSettings().cost;
+    const costOpts = {
+      currency: costSettings.currency,
+      exchangeRate: costSettings.usdToInrRate,
+      customRates: costSettings.customRates
+    };
     if (format.label === 'JSON') {
-      await exportService.exportToJson(uri.fsPath, { includePrompts: true, redactSecrets: true });
+      await exportService.exportToJson(uri.fsPath, { includePrompts: true, redactSecrets: true }, costOpts);
     } else if (format.label === 'CSV') {
-      await exportService.exportToCsv(uri.fsPath);
+      await exportService.exportToCsv(uri.fsPath, costOpts);
     } else {
-      await exportService.exportToMarkdown(uri.fsPath);
+      await exportService.exportToMarkdown(uri.fsPath, costOpts);
     }
     vscode.window.showInformationMessage(`Antigravity usage data exported successfully to ${uri.fsPath}`);
   } catch (err: any) {

@@ -57,15 +57,15 @@ describe('ExportService (Phase 8)', () => {
     } catch {}
   });
 
-  it('exports prompts to CSV with source attribution and tokens', async () => {
+  it('exports prompts to CSV with source attribution, tokens, and USD/INR cost', async () => {
     const csvPath = path.join(tempDir, 'export.csv');
-    await exportService.exportToCsv(csvPath);
+    await exportService.exportToCsv(csvPath, { exchangeRate: 86 });
 
     expect(fs.existsSync(csvPath)).toBe(true);
     const content = fs.readFileSync(csvPath, 'utf-8');
     const lines = content.trim().split('\n');
 
-    expect(lines[0]).toBe('timestamp,source,prompt,category,score,input_tokens,output_tokens,total_tokens,model,workspace');
+    expect(lines[0]).toBe('timestamp,source,prompt,category,score,input_tokens,output_tokens,total_tokens,cost_usd,cost_inr,model,workspace');
     expect(lines.length).toBeGreaterThan(1);
     expect(lines[1]).toContain('cli');
     expect(lines[1]).toContain('Development');
@@ -74,28 +74,33 @@ describe('ExportService (Phase 8)', () => {
     expect(lines[1]).toContain('2650');
   });
 
-  it('exports comprehensive Markdown report with multi-source breakdown', async () => {
+  it('exports comprehensive Markdown report with cost summary and provider breakdown', async () => {
     const mdPath = path.join(tempDir, 'report.md');
-    await exportService.exportToMarkdown(mdPath);
+    await exportService.exportToMarkdown(mdPath, { exchangeRate: 86 });
 
     expect(fs.existsSync(mdPath)).toBe(true);
     const content = fs.readFileSync(mdPath, 'utf-8');
 
     expect(content).toContain('# Antigravity Usage Intelligence Report');
     expect(content).toContain('## 1. Executive Summary');
+    expect(content).toContain('All-Time Total');
     expect(content).toContain('## 2. Multi-Source Distribution');
-    expect(content).toContain('## 3. Models Usage');
+    expect(content).toContain('## 3. AI Provider Cost Breakdown');
+    expect(content).toContain('## 4. Models Usage');
   });
 
-  it('exports and re-imports JSON data cleanly', async () => {
+  it('exports and re-imports JSON data cleanly with costSummary', async () => {
     const jsonPath = path.join(tempDir, 'export.json');
-    await exportService.exportToJson(jsonPath, { includePrompts: true, redactSecrets: true });
+    await exportService.exportToJson(jsonPath, { includePrompts: true, redactSecrets: true }, { currency: 'INR', exchangeRate: 86 });
 
     expect(fs.existsSync(jsonPath)).toBe(true);
     const parsed = JSON.parse(fs.readFileSync(jsonPath, 'utf-8'));
     expect(parsed.sessions.length).toBeGreaterThan(0);
     expect(parsed.prompts.length).toBeGreaterThan(0);
     expect(parsed.prompts[0].source).toBe('cli');
+    expect(parsed.costSummary).toBeDefined();
+    expect(parsed.costSummary.currency).toBe('INR');
+    expect(parsed.costSummary.allTime.totalTokens).toBe(2650);
 
     // Test import
     const result = await exportService.importFromJson(jsonPath);

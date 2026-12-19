@@ -1,5 +1,6 @@
 import React from 'react';
-import { Code2, Monitor, Terminal } from 'lucide-react';
+import { Bot, Code2, Monitor, Sparkles, Terminal } from 'lucide-react';
+import { getProviderMeta } from '../utils/cost';
 
 export const CHART_GRID_STROKE = 'rgba(148, 163, 184, 0.10)';
 export const CHART_AXIS_STROKE = '#64748b';
@@ -54,14 +55,33 @@ export function KpiCard({ label, value, sublabel, accentColor = '#38bdf8', icon 
 export function SourceBadge({ source }: { source?: string }) {
   const isIde = source === 'ide';
   const isApp = source === 'app';
-  const bg = isIde ? 'rgba(56, 189, 248, 0.14)' : isApp ? 'rgba(52, 211, 153, 0.14)' : 'rgba(251, 191, 36, 0.14)';
-  const color = isIde ? '#38bdf8' : isApp ? '#34d399' : '#fbbf24';
-  const label = isIde ? 'IDE' : isApp ? 'App' : 'CLI';
+  const isClaude = source === 'claude';
+  const isCodex = source === 'codex';
+  const bg = isIde
+    ? 'rgba(56, 189, 248, 0.14)'
+    : isApp
+    ? 'rgba(52, 211, 153, 0.14)'
+    : isClaude
+    ? 'rgba(245, 158, 11, 0.14)'
+    : isCodex
+    ? 'rgba(16, 185, 129, 0.14)'
+    : 'rgba(251, 191, 36, 0.14)';
+  const color = isIde ? '#38bdf8' : isApp ? '#34d399' : isClaude ? '#f59e0b' : isCodex ? '#10b981' : '#fbbf24';
+  const label = isIde ? 'IDE' : isApp ? 'App' : isClaude ? 'Claude' : isCodex ? 'Codex' : 'CLI';
 
   return (
     <span className="agy-badge" style={{ background: bg, color, border: `1px solid ${color}33` }}>
-      {isIde ? <Code2 size={11} /> : isApp ? <Monitor size={11} /> : <Terminal size={11} />}
+      {isIde ? <Code2 size={11} /> : isApp ? <Monitor size={11} /> : isClaude ? <Sparkles size={11} /> : isCodex ? <Bot size={11} /> : <Terminal size={11} />}
       {label}
+    </span>
+  );
+}
+
+export function ProviderBadge({ provider }: { provider?: string }) {
+  const meta = getProviderMeta(provider);
+  return (
+    <span className="agy-badge" style={{ background: meta.bg, color: meta.color, border: `1px solid ${meta.color}33` }}>
+      {meta.label}
     </span>
   );
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export type AntigravitySource = 'cli' | 'app' | 'ide';
+export type AntigravitySource = 'cli' | 'app' | 'ide' | 'claude' | 'codex';
 
 export const AntigravityUsageSnapshotSchema = z.object({
   timestamp: z.string(),
@@ -20,9 +20,21 @@ export const AntigravityUsageSnapshotSchema = z.object({
   agentState: z.string().optional(),
   isEstimate: z.boolean().default(false),
   todayTokens: z.number().default(0),
+  todayInputTokens: z.number().default(0),
+  todayOutputTokens: z.number().default(0),
   todayPrompts: z.number().default(0),
+  todayCostUsd: z.number().default(0),
   weekTokens: z.number().default(0),
   weekPrompts: z.number().default(0),
+  weekCostUsd: z.number().default(0),
+  monthTokens: z.number().default(0),
+  monthPrompts: z.number().default(0),
+  monthCostUsd: z.number().default(0),
+  totalTokens: z.number().default(0),
+  totalPrompts: z.number().default(0),
+  totalCostUsd: z.number().default(0),
+  currency: z.enum(['USD', 'INR']).default('USD'),
+  usdToInrRate: z.number().default(86.5),
   turnCount: z.number().default(0)
 });
 
@@ -161,6 +173,10 @@ export interface DailyUsageSummary {
   avgTokensPerRequest: number;
   avgContextPercentage: number;
   avgPromptScore: number;
+  inputUsd?: number;
+  outputUsd?: number;
+  totalUsd?: number;
+  totalInr?: number;
 }
 
 export interface ModelUsageSummary {
@@ -169,6 +185,13 @@ export interface ModelUsageSummary {
   percentage: number;
   inputTokens: number;
   outputTokens: number;
+  provider?: 'gemini' | 'claude' | 'gpt' | 'local' | 'other';
+  inputUsd?: number;
+  outputUsd?: number;
+  totalUsd?: number;
+  totalInr?: number;
+  inputPerMillion?: number;
+  outputPerMillion?: number;
 }
 
 export interface PersonalProfileSummary {

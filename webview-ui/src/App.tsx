@@ -18,8 +18,10 @@ import {
   AlertTriangle,
   Award,
   BarChart3,
+  Bot,
   Check,
   Code2,
+  Coins,
   Copy,
   Cpu,
   FileBarChart2,
@@ -46,10 +48,13 @@ import {
   CHART_GRID_STROKE,
   CHART_TOOLTIP_STYLE,
   KpiCard,
+  ProviderBadge,
   ScorePill,
   SectionHeader,
   SourceBadge
 } from './components/ui';
+import { UsageCostSection } from './components/UsageCostSection';
+import { CurrencyCode, formatCompactTokens, formatCost } from './utils/cost';
 
 declare global {
   interface Window {
@@ -64,17 +69,18 @@ type TabId = 'overview' | 'usage' | 'prompts' | 'conversations' | 'models' | 'so
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('overview');
   const [convSearchText, setConvSearchText] = useState('');
-  const [convSourceFilter, setConvSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide'>('all');
+  const [convSourceFilter, setConvSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide' | 'claude' | 'codex'>('all');
   const [data, setData] = useState<any>(null);
   const [coachInput, setCoachInput] = useState('');
   const [coachAnalysis, setCoachAnalysis] = useState<any>(null);
   const [coachImproved, setCoachImproved] = useState('');
   const [copied, setCopied] = useState(false);
   const [promptSearchText, setPromptSearchText] = useState('');
-  const [promptSourceFilter, setPromptSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide'>('all');
+  const [promptSourceFilter, setPromptSourceFilter] = useState<'all' | 'cli' | 'app' | 'ide' | 'claude' | 'codex'>('all');
   const [promptCategoryFilter, setPromptCategoryFilter] = useState<string>('all');
   const [promptSortBy, setPromptSortBy] = useState<'timestamp' | 'tokens' | 'score'>('timestamp');
   const [expandedPromptIdx, setExpandedPromptIdx] = useState<number | null>(null);
+  const [currencyOverride, setCurrencyOverride] = useState<CurrencyCode | null>(null);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -128,6 +134,12 @@ export default function App() {
   const snap = data?.snapshot || {};
   const today = data?.todaySummary || {};
   const week = data?.weekSummary || {};
+  const costSettings = data?.costSettings || {};
+  const currency: CurrencyCode = currencyOverride || (costSettings.currency === 'INR' ? 'INR' : 'USD');
+  const exchangeRate: number = costSettings.usdToInrRate || 86.5;
+  const costSummaries = data?.costSummaries || {};
+  const providerUsage = data?.providerUsage || [];
+  const pricingCatalog = data?.pricingCatalog || [];
   const currentModel = data?.currentModel || snap.model || 'Detecting...';
   const availableModels = data?.availableModels || [];
   const modelRecommendation = data?.modelRecommendation;
@@ -139,6 +151,23 @@ export default function App() {
   const tokensByCategory = data?.tokensByCategory || [];
   const profile = data?.profile;
   const weeklyReport = data?.weeklyReport;
+
+  const handleSetCurrency = (next: CurrencyCode) => {
+    setCurrencyOverride(next);
+    if (vscode) vscode.postMessage({ command: 'setCurrency', currency: next });
+  };
+
+  const handleSetExchangeRate = (rate: number) => {
+    if (vscode) vscode.postMessage({ command: 'setExchangeRate', rate });
+  };
+
+  const handleSetBudgets = (dailyUsd: number, monthlyUsd: number) => {
+    if (vscode) vscode.postMessage({ command: 'setBudgets', dailyBudgetUsd: dailyUsd, monthlyBudgetUsd: monthlyUsd });
+  };
+
+  const handleExportData = () => {
+    if (vscode) vscode.postMessage({ command: 'exportData' });
+  };
 
   const filteredPrompts = prompts
     .filter((p: any) => {
@@ -199,6 +228,34 @@ export default function App() {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'inline-flex', background: 'var(--bg-canvas)', borderRadius: 8, border: '1px solid var(--border-subtle)', padding: 2 }}>
+            <button
+              onClick={() => handleSetCurrency('USD')}
+              className="agy-btn"
+              style={{
+                border: 'none',
+                padding: '4px 9px',
+                fontSize: 11.5,
+                background: currency === 'USD' ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
+                color: currency === 'USD' ? 'var(--accent-cyan)' : 'var(--text-secondary)'
+              }}
+            >
+              USD $
+            </button>
+            <button
+              onClick={() => handleSetCurrency('INR')}
+              className="agy-btn"
+              style={{
+                border: 'none',
+                padding: '4px 9px',
+                fontSize: 11.5,
+                background: currency === 'INR' ? 'rgba(52, 211, 153, 0.2)' : 'transparent',
+                color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--text-secondary)'
+              }}
+            >
+              INR ₹
+            </button>
+          </div>
           <span
             className="agy-badge"
             style={{
@@ -249,25 +306,32 @@ export default function App() {
               icon={<Cpu size={15} />}
             />
             <KpiCard
-              label="Today's Tokens"
+              label="Today's Tokens & Cost"
               value={(today.tokens || 0).toLocaleString()}
-              sublabel={`Across ${today.requests || 0} user ${today.requests === 1 ? 'prompt' : 'prompts'}`}
+              sublabel={`${formatCost(costSummaries?.today?.totalUsd || 0, currency, exchangeRate)} • ${today.requests || 0} ${today.requests === 1 ? 'prompt' : 'prompts'}`}
               accentColor="#38bdf8"
               icon={<Zap size={15} />}
             />
             <KpiCard
-              label="Today's Requests"
-              value={today.requests || 0}
-              sublabel={`Avg ${today.requests > 0 ? Math.round((today.tokens || 0) / today.requests).toLocaleString() : 0} tk/prompt`}
+              label="Last 7 Days"
+              value={(week.tokens || 0).toLocaleString()}
+              sublabel={`${formatCost(costSummaries?.week?.totalUsd || 0, currency, exchangeRate)} • ${week.requests || 0} prompts`}
               accentColor="#34d399"
               icon={<Activity size={15} />}
             />
             <KpiCard
-              label="This Week"
-              value={(week.tokens || 0).toLocaleString()}
-              sublabel={`${week.requests || 0} prompts past 7 days`}
+              label="This Month (30d)"
+              value={formatCompactTokens(costSummaries?.month?.totalTokens || 0)}
+              sublabel={`${formatCost(costSummaries?.month?.totalUsd || 0, currency, exchangeRate)} • ${costSummaries?.month?.requests || 0} prompts`}
               accentColor="#a78bfa"
               icon={<BarChart3 size={15} />}
+            />
+            <KpiCard
+              label="Total All-Time"
+              value={formatCost(costSummaries?.allTime?.totalUsd || 0, currency, exchangeRate)}
+              sublabel={`${formatCompactTokens(costSummaries?.allTime?.totalTokens || 0)} tk • ${costSummaries?.allTime?.requests || 0} prompts`}
+              accentColor="#fbbf24"
+              icon={<Coins size={15} />}
             />
             <KpiCard
               label="Avg Prompt Quality"
@@ -275,13 +339,6 @@ export default function App() {
               sublabel="Across 7 transparent dimensions"
               accentColor="#fbbf24"
               icon={<Award size={15} />}
-            />
-            <KpiCard
-              label="Remaining Quota"
-              value={<span style={{ fontSize: 16, color: 'var(--text-secondary)' }}>Unavailable</span>}
-              sublabel="Not exposed locally by Antigravity"
-              accentColor="#64748b"
-              icon={<Gauge size={15} />}
             />
           </div>
 
@@ -379,169 +436,24 @@ export default function App() {
       )}
 
       {/* TAB: USAGE & TOKENS */}
-      {activeTab === 'usage' && (() => {
-        const totalInputTokens = daily.reduce((sum: number, d: any) => sum + (d.inputTokens || 0), 0);
-        const totalOutputTokens = daily.reduce((sum: number, d: any) => sum + (d.outputTokens || 0), 0);
-        const totalDailyTokens = totalInputTokens + totalOutputTokens;
-        const totalRequests = daily.reduce((sum: number, d: any) => sum + (d.requestCount || 0), 0);
-        const avgCostPerPrompt = totalRequests > 0 ? Math.round(totalDailyTokens / totalRequests) : 0;
-        const inputPct = totalDailyTokens > 0 ? Math.round((totalInputTokens / totalDailyTokens) * 100) : 0;
-        const outputPct = totalDailyTokens > 0 ? Math.round((totalOutputTokens / totalDailyTokens) * 100) : 0;
-
-        return (
-          <div>
-            <div className="agy-kpi-grid">
-              <KpiCard label="Total Tokens (30 Days)" value={<span style={{ color: 'var(--text-primary)' }}>{totalDailyTokens.toLocaleString()}</span>} sublabel={`Across ${totalRequests.toLocaleString()} prompts`} accentColor="#38bdf8" />
-              <KpiCard label="Input Tokens" value={totalInputTokens.toLocaleString()} sublabel={`${inputPct}% of total consumption`} accentColor="#38bdf8" />
-              <KpiCard label="Output Tokens" value={totalOutputTokens.toLocaleString()} sublabel={`${outputPct}% of total consumption`} accentColor="#34d399" />
-              <KpiCard label="Avg Cost / Prompt" value={`${avgCostPerPrompt.toLocaleString()} tk`} sublabel="Input + model generation" accentColor="#fbbf24" />
-            </div>
-
-            <div className="agy-card" style={{ marginBottom: 20 }}>
-              <SectionHeader
-                title="Daily Token Volume & Cost Per Prompt Trend"
-                subtitle="Cyan: Total Tokens (Left) • Amber: Avg Cost/Prompt (Right)"
-                icon={<TrendingUp size={15} />}
-              />
-              <div style={{ height: 260, width: '100%' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={daily.length > 0 ? daily : [{ date: 'Today', totalTokens: 0, avgTokensPerRequest: 0 }]}>
-                    <defs>
-                      <linearGradient id="usageTotalGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.35} />
-                        <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
-                    <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="left" stroke="#38bdf8" fontSize={11} axisLine={false} tickLine={false} />
-                    <YAxis yAxisId="right" orientation="right" stroke="#fbbf24" fontSize={11} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                    <Legend />
-                    <Area yAxisId="left" type="monotone" dataKey="totalTokens" stroke="#38bdf8" strokeWidth={2} fill="url(#usageTotalGrad)" name="Total Tokens" />
-                    <Line yAxisId="right" type="monotone" dataKey="avgTokensPerRequest" stroke="#fbbf24" strokeWidth={2.2} dot={false} name="Avg Cost/Prompt" />
-                  </AreaChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="agy-card" style={{ marginBottom: 20 }}>
-              <SectionHeader title="Input vs Output Token Distribution (Daily)" icon={<BarChart3 size={15} />} />
-              <div style={{ height: 260, width: '100%' }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={daily}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
-                    <XAxis dataKey="date" stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
-                    <YAxis stroke={CHART_AXIS_STROKE} fontSize={11} axisLine={false} tickLine={false} />
-                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
-                    <Legend />
-                    <Bar dataKey="inputTokens" fill="#38bdf8" name="Input Tokens" stackId="a" radius={[0, 0, 0, 0]} />
-                    <Bar dataKey="outputTokens" fill="#34d399" name="Output Tokens" stackId="a" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 18, marginBottom: 20 }}>
-              <div className="agy-card">
-                <SectionHeader title="Tokens by Source" subtitle="CLI vs Desktop App vs IDE" icon={<Layers size={15} />} />
-                {usageBySource.length === 0 ? (
-                  <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No source data recorded yet</p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {usageBySource.map((s: any) => {
-                      const totalAll = usageBySource.reduce((sum: number, item: any) => sum + (item.totalTokens || 0), 0);
-                      const pct = totalAll > 0 ? Math.round(((s.totalTokens || 0) / totalAll) * 100) : 0;
-                      const color = s.source === 'ide' ? '#38bdf8' : s.source === 'app' ? '#34d399' : '#fbbf24';
-                      return (
-                        <div key={s.source} className="agy-card-nested">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                            <SourceBadge source={s.source} />
-                            <span className="tabular-nums" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                              {(s.totalTokens || 0).toLocaleString()} tk ({pct}%)
-                            </span>
-                          </div>
-                          <div className="agy-progress-track" style={{ height: 6, marginBottom: 8 }}>
-                            <div className="agy-progress-fill" style={{ width: `${pct}%`, background: color }} />
-                          </div>
-                          <div className="tabular-nums" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--text-secondary)' }}>
-                            <span>{s.promptCount} prompts</span>
-                            <span>In: {(s.inputTokens || 0).toLocaleString()} | Out: {(s.outputTokens || 0).toLocaleString()}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="agy-card">
-                <SectionHeader title="Token Consumption by Task Category" icon={<Target size={15} />} />
-                {tokensByCategory.length === 0 ? (
-                  <p style={{ color: 'var(--text-secondary)', fontSize: 13 }}>No category metrics available yet</p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                    {tokensByCategory.slice(0, 6).map((cat: any) => {
-                      const maxCatTokens = Math.max(...tokensByCategory.map((c: any) => c.totalTokens || 0), 1);
-                      const barWidth = Math.round(((cat.totalTokens || 0) / maxCatTokens) * 100);
-                      return (
-                        <div key={cat.category}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12.5 }}>
-                            <span style={{ fontWeight: 500, color: 'var(--text-primary)' }}>{cat.category}</span>
-                            <span className="tabular-nums" style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>
-                              {(cat.totalTokens || 0).toLocaleString()} tk
-                            </span>
-                          </div>
-                          <div className="agy-progress-track" style={{ height: 6, marginBottom: 3 }}>
-                            <div className="agy-progress-fill" style={{ width: `${barWidth}%`, background: 'linear-gradient(90deg, #38bdf8, #818cf8)' }} />
-                          </div>
-                          <div className="tabular-nums" style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                            {cat.promptCount} prompt(s) • Avg {cat.promptCount > 0 ? Math.round(cat.totalTokens / cat.promptCount).toLocaleString() : 0} tk/prompt
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="agy-card">
-              <SectionHeader title="Daily Metrics Breakdown" icon={<FileBarChart2 size={15} />} />
-              <div className="agy-table-wrap">
-                <table className="agy-table">
-                  <thead>
-                    <tr>
-                      <th>Date</th>
-                      <th>Prompts</th>
-                      <th>Input Tokens</th>
-                      <th>Output Tokens</th>
-                      <th>Total Tokens</th>
-                      <th>Avg Cost/Prompt</th>
-                      <th>Avg Quality</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {daily.map((d: any) => (
-                      <tr key={d.date}>
-                        <td style={{ fontWeight: 600 }}>{d.date}</td>
-                        <td>{d.requestCount}</td>
-                        <td>{d.inputTokens.toLocaleString()}</td>
-                        <td>{d.outputTokens.toLocaleString()}</td>
-                        <td style={{ color: 'var(--accent-cyan)', fontWeight: 600 }}>{d.totalTokens.toLocaleString()}</td>
-                        <td style={{ color: 'var(--accent-amber)', fontWeight: 500 }}>
-                          {d.avgTokensPerRequest ? `${d.avgTokensPerRequest.toLocaleString()} tk` : '--'}
-                        </td>
-                        <td>{d.avgPromptScore ? <ScorePill score={d.avgPromptScore} /> : '--'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {activeTab === 'usage' && (
+        <UsageCostSection
+          daily={daily}
+          usageBySource={usageBySource}
+          tokensByCategory={tokensByCategory}
+          providerUsage={providerUsage}
+          pricingCatalog={pricingCatalog}
+          costSummaries={costSummaries}
+          currency={currency}
+          exchangeRate={exchangeRate}
+          dailyBudgetUsd={costSettings.dailyBudgetUsd || 0}
+          monthlyBudgetUsd={costSettings.monthlyBudgetUsd || 0}
+          onSetCurrency={handleSetCurrency}
+          onSetExchangeRate={handleSetExchangeRate}
+          onSetBudgets={handleSetBudgets}
+          onExportData={handleExportData}
+        />
+      )}
 
       {/* TAB: PROMPT COACH */}
       {activeTab === 'prompts' && (
@@ -637,6 +549,8 @@ export default function App() {
                     <option value="cli">CLI</option>
                     <option value="app">Desktop App</option>
                     <option value="ide">IDE</option>
+                    <option value="claude">Claude Code</option>
+                    <option value="codex">Codex / ChatGPT</option>
                   </select>
                   <select className="agy-select" value={promptCategoryFilter} onChange={(e: any) => setPromptCategoryFilter(e.target.value)}>
                     <option value="all">All Categories</option>
@@ -812,6 +726,8 @@ export default function App() {
                     <option value="cli">CLI</option>
                     <option value="app">Desktop App</option>
                     <option value="ide">IDE</option>
+                    <option value="claude">Claude Code</option>
+                    <option value="codex">Codex / ChatGPT</option>
                   </select>
                 </div>
               }
@@ -924,24 +840,26 @@ export default function App() {
               <table className="agy-table">
                 <thead>
                   <tr>
+                    <th>Provider</th>
                     <th>Model</th>
                     <th>Requests</th>
                     <th>Share %</th>
                     <th>Input Tokens</th>
                     <th>Output Tokens</th>
                     <th>Total Tokens</th>
-                    <th>Avg Cost/Request</th>
+                    <th>Rate ($/1M)</th>
+                    <th>Est. Cost ({currency})</th>
                   </tr>
                 </thead>
                 <tbody>
                   {models.length === 0 ? (
-                    <tr><td colSpan={7} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No model usage recorded yet</td></tr>
+                    <tr><td colSpan={9} style={{ padding: 20, textAlign: 'center', color: 'var(--text-secondary)' }}>No model usage recorded yet</td></tr>
                   ) : (
                     models.map((m: any) => {
                       const totalM = (m.inputTokens || 0) + (m.outputTokens || 0);
-                      const avgCost = m.requestCount > 0 ? Math.round(totalM / m.requestCount) : 0;
                       return (
                         <tr key={m.model}>
+                          <td><ProviderBadge provider={m.provider} /></td>
                           <td style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{m.model}</td>
                           <td>{m.requestCount}</td>
                           <td>
@@ -952,7 +870,12 @@ export default function App() {
                           <td>{m.inputTokens.toLocaleString()}</td>
                           <td>{m.outputTokens.toLocaleString()}</td>
                           <td style={{ fontWeight: 600, color: 'var(--accent-cyan)' }}>{totalM.toLocaleString()}</td>
-                          <td style={{ color: 'var(--accent-amber)' }}>{avgCost.toLocaleString()} tk</td>
+                          <td className="tabular-nums" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                            ${(m.inputPerMillion ?? 0).toFixed(2)} / ${(m.outputPerMillion ?? 0).toFixed(2)}
+                          </td>
+                          <td className="tabular-nums" style={{ fontWeight: 600, color: currency === 'INR' ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>
+                            {formatCost(m.totalUsd || 0, currency, exchangeRate)}
+                          </td>
                         </tr>
                       );
                     })
@@ -1046,7 +969,9 @@ export default function App() {
             {[
               { id: 'cli', label: 'Terminal CLI', icon: <Terminal size={16} />, color: '#fbbf24' },
               { id: 'app', label: 'Desktop App', icon: <Monitor size={16} />, color: '#34d399' },
-              { id: 'ide', label: 'VS Code IDE', icon: <Code2 size={16} />, color: '#38bdf8' }
+              { id: 'ide', label: 'VS Code IDE', icon: <Code2 size={16} />, color: '#38bdf8' },
+              { id: 'claude', label: 'Claude Code', icon: <Sparkles size={16} />, color: '#f59e0b' },
+              { id: 'codex', label: 'Codex / ChatGPT', icon: <Bot size={16} />, color: '#10b981' }
             ].map((src) => {
               const srcData = usageBySource.find((u: any) => u.source === src.id) || { promptCount: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 };
               const srcSessions = sessions.filter((s: any) => s.source === src.id);
@@ -1095,7 +1020,16 @@ export default function App() {
             <div style={{ height: 260, width: '100%' }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={usageBySource.map((s: any) => ({
-                  source: s.source === 'ide' ? 'VS Code IDE' : s.source === 'app' ? 'Desktop App' : 'Terminal CLI',
+                  source:
+                    s.source === 'ide'
+                      ? 'VS Code IDE'
+                      : s.source === 'app'
+                      ? 'Desktop App'
+                      : s.source === 'claude'
+                      ? 'Claude Code'
+                      : s.source === 'codex'
+                      ? 'Codex / GPT'
+                      : 'Terminal CLI',
                   inputTokens: s.inputTokens,
                   outputTokens: s.outputTokens
                 }))}>

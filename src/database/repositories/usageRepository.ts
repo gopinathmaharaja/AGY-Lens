@@ -1,5 +1,40 @@
 import { IDatabase } from '../database';
-import { UsageSnapshotRecord, DailyUsageSummary, ModelUsageSummary, AntigravitySource } from '../../types/usage';
+import { UsageSnapshotRecord, DailyUsageSummary, ModelUsageSummary } from '../../types/usage';
+import {
+  CostCalculator,
+  CustomModelRate,
+  DEFAULT_USD_TO_INR_RATE,
+  PeriodCostSummary,
+  AiProviderFamily
+} from '../../services/costCalculator';
+
+export interface CostCalcOptions {
+  exchangeRate?: number;
+  customRates?: Record<string, CustomModelRate>;
+}
+
+export interface ProviderUsageSummary {
+  provider: AiProviderFamily;
+  promptCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  inputUsd: number;
+  outputUsd: number;
+  totalUsd: number;
+  totalInr: number;
+  percentage: number;
+}
+
+export interface CategoryUsageSummary {
+  category: string;
+  promptCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  totalUsd: number;
+  totalInr: number;
+}
 
 export class UsageRepository {
   constructor(private db: IDatabase) {}
@@ -50,11 +85,17 @@ export class UsageRepository {
     return 1;
   }
 
+  private getEffectiveRate(costOptions?: CostCalcOptions): number {
+    return costOptions?.exchangeRate && costOptions.exchangeRate > 0
+      ? costOptions.exchangeRate
+      : DEFAULT_USD_TO_INR_RATE;
+  }
+
   /**
-   * Aggregates real daily usage.
+   * Aggregates real daily usage with per-model USD/INR cost calculation.
    * Prefers granular per-prompt data if available; falls back to session snapshots.
    */
-  public getDailyUsage(days: number = 7): DailyUsageSummary[] {
+  public getDailyUsage(days: number = 7, costOptions?: CostCalcOptions): DailyUsageSummary[] {
     const promptRows = this.db.all<any>(
       `SELECT
         substr(timestamp, 1, 10) as date,
@@ -73,17 +114,47 @@ export class UsageRepository {
 
     const promptTokens = promptRows.reduce((sum, r) => sum + (r.totalTokens || 0), 0);
     if (promptTokens > 0) {
-      return promptRows.map((r) => ({
-        date: r.date,
-        requestCount: r.requestCount || 0,
-        inputTokens: r.inputTokens || 0,
-        outputTokens: r.outputTokens || 0,
-        cacheReadTokens: 0,
-        totalTokens: r.totalTokens || 0,
-        avgTokensPerRequest: r.avgTokensPerRequest || 0,
-        avgContextPercentage: 0,
-        avgPromptScore: r.avgPromptScore || 0
-      }));
+      // Calculate accurate per-day costs by joining prompts with sessions.model
+      const costByDate = new Map<string, { inputUsd: number; outputUsd: number; totalUsd: number; totalInr: number }>();
+      const promptModelRows = this.db.all<any>(
+        `SELECT
+          substr(p.timestamp, 1, 10) as date,
+          COALESCE(NULLIF(s.model, ''), 'Unknown') as model,
+          sum(p.estimated_input_tokens) as inputTokens,
+          sum(p.estimated_output_tokens) as outputTokens
+        FROM prompts p
+        LEFT JOIN sessions s ON p.session_id = s.conversation_id
+        GROUP BY substr(p.timestamp, 1, 10), COALESCE(NULLIF(s.model, ''), 'Unknown')`
+      );
+
+      for (const row of promptModelRows) {
+        const c = CostCalculator.calculateCost(row.inputTokens || 0, row.outputTokens || 0, row.model, costOptions);
+        const cur = costByDate.get(row.date) || { inputUsd: 0, outputUsd: 0, totalUsd: 0, totalInr: 0 };
+        cur.inputUsd += c.inputUsd;
+        cur.outputUsd += c.outputUsd;
+        cur.totalUsd += c.totalUsd;
+        cur.totalInr += c.totalInr;
+        costByDate.set(row.date, cur);
+      }
+
+      return promptRows.map((r) => {
+        const cost = costByDate.get(r.date) || { inputUsd: 0, outputUsd: 0, totalUsd: 0, totalInr: 0 };
+        return {
+          date: r.date,
+          requestCount: r.requestCount || 0,
+          inputTokens: r.inputTokens || 0,
+          outputTokens: r.outputTokens || 0,
+          cacheReadTokens: 0,
+          totalTokens: r.totalTokens || 0,
+          avgTokensPerRequest: r.avgTokensPerRequest || 0,
+          avgContextPercentage: 0,
+          avgPromptScore: r.avgPromptScore || 0,
+          inputUsd: cost.inputUsd,
+          outputUsd: cost.outputUsd,
+          totalUsd: cost.totalUsd,
+          totalInr: cost.totalInr
+        };
+      });
     }
 
     // Fallback to usage_snapshots if prompts table has no token data yet
@@ -102,23 +173,51 @@ export class UsageRepository {
       [days]
     );
 
-    return snapshotRows.map((r) => ({
-      date: r.date,
-      requestCount: r.requestCount || 0,
-      inputTokens: r.inputTokens || 0,
-      outputTokens: r.outputTokens || 0,
-      cacheReadTokens: 0,
-      totalTokens: r.totalTokens || 0,
-      avgTokensPerRequest: r.avgTokensPerRequest || 0,
-      avgContextPercentage: 0,
-      avgPromptScore: 0
-    }));
+    const snapModelRows = this.db.all<any>(
+      `SELECT
+        substr(snapshot_at, 1, 10) as date,
+        COALESCE(NULLIF(model, ''), 'Unknown') as model,
+        sum(cumulative_input_tokens) as inputTokens,
+        sum(cumulative_output_tokens) as outputTokens
+      FROM usage_snapshots
+      GROUP BY substr(snapshot_at, 1, 10), COALESCE(NULLIF(model, ''), 'Unknown')`
+    );
+
+    const snapCostByDate = new Map<string, { inputUsd: number; outputUsd: number; totalUsd: number; totalInr: number }>();
+    for (const row of snapModelRows) {
+      const c = CostCalculator.calculateCost(row.inputTokens || 0, row.outputTokens || 0, row.model, costOptions);
+      const cur = snapCostByDate.get(row.date) || { inputUsd: 0, outputUsd: 0, totalUsd: 0, totalInr: 0 };
+      cur.inputUsd += c.inputUsd;
+      cur.outputUsd += c.outputUsd;
+      cur.totalUsd += c.totalUsd;
+      cur.totalInr += c.totalInr;
+      snapCostByDate.set(row.date, cur);
+    }
+
+    return snapshotRows.map((r) => {
+      const cost = snapCostByDate.get(r.date) || { inputUsd: 0, outputUsd: 0, totalUsd: 0, totalInr: 0 };
+      return {
+        date: r.date,
+        requestCount: r.requestCount || 0,
+        inputTokens: r.inputTokens || 0,
+        outputTokens: r.outputTokens || 0,
+        cacheReadTokens: 0,
+        totalTokens: r.totalTokens || 0,
+        avgTokensPerRequest: r.avgTokensPerRequest || 0,
+        avgContextPercentage: 0,
+        avgPromptScore: 0,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        totalUsd: cost.totalUsd,
+        totalInr: cost.totalInr
+      };
+    });
   }
 
   /**
-   * Model usage distribution from sessions table.
+   * Model usage distribution from sessions table, enriched with provider & USD/INR cost.
    */
-  public getModelUsage(): ModelUsageSummary[] {
+  public getModelUsage(costOptions?: CostCalcOptions): ModelUsageSummary[] {
     const totalRow = this.db.get<{ total: number }>('SELECT count(*) as total FROM sessions');
     const total = totalRow?.total || 1;
 
@@ -133,17 +232,98 @@ export class UsageRepository {
       ORDER BY sessionCount DESC`
     );
 
-    return rows.map((r) => ({
-      model: r.model,
-      requestCount: r.sessionCount,
-      percentage: Math.round((r.sessionCount / total) * 100),
-      inputTokens: r.inputTokens || 0,
-      outputTokens: r.outputTokens || 0
-    }));
+    return rows.map((r) => {
+      const inputTokens = r.inputTokens || 0;
+      const outputTokens = r.outputTokens || 0;
+      const cost = CostCalculator.calculateCost(inputTokens, outputTokens, r.model, costOptions);
+      return {
+        model: r.model,
+        requestCount: r.sessionCount,
+        percentage: Math.round((r.sessionCount / total) * 100),
+        inputTokens,
+        outputTokens,
+        provider: cost.pricing.provider,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        totalUsd: cost.totalUsd,
+        totalInr: cost.totalInr,
+        inputPerMillion: cost.pricing.inputPerMillion,
+        outputPerMillion: cost.pricing.outputPerMillion
+      };
+    });
   }
 
   /**
-   * Source usage breakdown: CLI vs App vs IDE.
+   * Aggregates token usage and costs grouped by AI provider family (Gemini, Claude, ChatGPT/OpenAI, etc.).
+   */
+  public getUsageByProvider(costOptions?: CostCalcOptions): ProviderUsageSummary[] {
+    const promptRows = this.db.all<any>(
+      `SELECT
+        COALESCE(NULLIF(s.model, ''), 'Unknown') as model,
+        count(*) as promptCount,
+        sum(p.estimated_input_tokens) as inputTokens,
+        sum(p.estimated_output_tokens) as outputTokens
+      FROM prompts p
+      LEFT JOIN sessions s ON p.session_id = s.conversation_id
+      GROUP BY COALESCE(NULLIF(s.model, ''), 'Unknown')`
+    );
+
+    const hasPromptTokens = promptRows.some((r) => (r.inputTokens || 0) + (r.outputTokens || 0) > 0);
+    const sourceRows = hasPromptTokens
+      ? promptRows
+      : this.db.all<any>(
+          `SELECT
+            COALESCE(NULLIF(model, ''), 'Unknown') as model,
+            count(*) as promptCount,
+            sum(cumulative_input_tokens) as inputTokens,
+            sum(cumulative_output_tokens) as outputTokens
+          FROM usage_snapshots
+          GROUP BY COALESCE(NULLIF(model, ''), 'Unknown')`
+        );
+
+    const map = new Map<AiProviderFamily, ProviderUsageSummary>();
+    let grandTotalTokens = 0;
+
+    for (const row of sourceRows) {
+      const inTk = row.inputTokens || 0;
+      const outTk = row.outputTokens || 0;
+      const cost = CostCalculator.calculateCost(inTk, outTk, row.model, costOptions);
+      const prov = cost.pricing.provider;
+      grandTotalTokens += inTk + outTk;
+
+      const cur = map.get(prov) || {
+        provider: prov,
+        promptCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        inputUsd: 0,
+        outputUsd: 0,
+        totalUsd: 0,
+        totalInr: 0,
+        percentage: 0
+      };
+      cur.promptCount += row.promptCount || 0;
+      cur.inputTokens += inTk;
+      cur.outputTokens += outTk;
+      cur.totalTokens += inTk + outTk;
+      cur.inputUsd += cost.inputUsd;
+      cur.outputUsd += cost.outputUsd;
+      cur.totalUsd += cost.totalUsd;
+      cur.totalInr += cost.totalInr;
+      map.set(prov, cur);
+    }
+
+    const result = Array.from(map.values()).map((entry) => ({
+      ...entry,
+      percentage: grandTotalTokens > 0 ? Math.round((entry.totalTokens / grandTotalTokens) * 100) : 0
+    }));
+
+    return result.sort((a, b) => b.totalTokens - a.totalTokens);
+  }
+
+  /**
+   * Source usage breakdown: CLI vs App vs IDE vs Claude Code vs Codex CLI.
    */
   public getUsageBySource(): { source: string; promptCount: number; inputTokens: number; outputTokens: number; totalTokens: number }[] {
     const rows = this.db.all<any>(
@@ -167,94 +347,172 @@ export class UsageRepository {
     }));
   }
 
-  public getTodaySummary(): { requests: number; tokens: number; avgContext: number } {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    const row = this.db.get<any>(
+  /**
+   * Computes exact input/output tokens and USD/INR costs for a date filter.
+   * Uses `>= sinceDate` (or `= exactDate` when exact=true), or all-time when omitted.
+   */
+  public getPeriodCostSummary(
+    dateBound?: string,
+    options?: { exact?: boolean; costOptions?: CostCalcOptions }
+  ): PeriodCostSummary {
+    const rate = this.getEffectiveRate(options?.costOptions);
+    const wherePrompt = dateBound
+      ? options?.exact
+        ? 'WHERE substr(p.timestamp, 1, 10) = ?'
+        : 'WHERE substr(p.timestamp, 1, 10) >= ?'
+      : '';
+    const params = dateBound ? [dateBound] : [];
+
+    const promptRows = this.db.all<any>(
       `SELECT
+        COALESCE(NULLIF(s.model, ''), 'Unknown') as model,
         count(*) as requests,
-        sum(estimated_input_tokens + estimated_output_tokens) as tokens
-      FROM prompts
-      WHERE substr(timestamp, 1, 10) = ?`,
-      [todayStr]
+        sum(p.estimated_input_tokens) as inputTokens,
+        sum(p.estimated_output_tokens) as outputTokens
+      FROM prompts p
+      LEFT JOIN sessions s ON p.session_id = s.conversation_id
+      ${wherePrompt}
+      GROUP BY COALESCE(NULLIF(s.model, ''), 'Unknown')`,
+      params
     );
 
-    if (row && (row.tokens || 0) > 0) {
-      return {
-        requests: row.requests,
-        tokens: row.tokens,
-        avgContext: 0
-      };
+    const sumTokensFromRows = (rows: any[]) =>
+      rows.reduce((sum, r) => sum + (r.inputTokens || 0) + (r.outputTokens || 0), 0);
+
+    let activeRows = promptRows;
+    if (sumTokensFromRows(promptRows) === 0) {
+      const whereSnap = dateBound
+        ? options?.exact
+          ? 'WHERE substr(snapshot_at, 1, 10) = ?'
+          : 'WHERE substr(snapshot_at, 1, 10) >= ?'
+        : '';
+      activeRows = this.db.all<any>(
+        `SELECT
+          COALESCE(NULLIF(model, ''), 'Unknown') as model,
+          count(*) as requests,
+          sum(cumulative_input_tokens) as inputTokens,
+          sum(cumulative_output_tokens) as outputTokens
+        FROM usage_snapshots
+        ${whereSnap}
+        GROUP BY COALESCE(NULLIF(model, ''), 'Unknown')`,
+        params
+      );
     }
 
-    const snapRow = this.db.get<any>(
-      `SELECT
-        count(*) as requests,
-        sum(cumulative_input_tokens + cumulative_output_tokens) as tokens
-      FROM usage_snapshots
-      WHERE substr(snapshot_at, 1, 10) = ?`,
-      [todayStr]
-    );
+    let requests = 0;
+    let inputTokens = 0;
+    let outputTokens = 0;
+    let inputUsd = 0;
+    let outputUsd = 0;
 
+    for (const r of activeRows) {
+      const inTk = r.inputTokens || 0;
+      const outTk = r.outputTokens || 0;
+      const cost = CostCalculator.calculateCost(inTk, outTk, r.model, options?.costOptions);
+      requests += r.requests || 0;
+      inputTokens += inTk;
+      outputTokens += outTk;
+      inputUsd += cost.inputUsd;
+      outputUsd += cost.outputUsd;
+    }
+
+    const totalUsd = inputUsd + outputUsd;
     return {
-      requests: snapRow?.requests || 0,
-      tokens: snapRow?.tokens || 0,
+      requests,
+      inputTokens,
+      outputTokens,
+      totalTokens: inputTokens + outputTokens,
+      inputUsd,
+      outputUsd,
+      totalUsd,
+      inputInr: inputUsd * rate,
+      outputInr: outputUsd * rate,
+      totalInr: totalUsd * rate
+    };
+  }
+
+  public getTodayCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return this.getPeriodCostSummary(todayStr, { exact: true, costOptions });
+  }
+
+  public getWeekCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
+    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return this.getPeriodCostSummary(sevenDaysAgo, { exact: false, costOptions });
+  }
+
+  public getMonthCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return this.getPeriodCostSummary(thirtyDaysAgo, { exact: false, costOptions });
+  }
+
+  public getAllTimeCostSummary(costOptions?: CostCalcOptions): PeriodCostSummary {
+    return this.getPeriodCostSummary(undefined, { costOptions });
+  }
+
+  public getTodaySummary(): { requests: number; tokens: number; avgContext: number } {
+    const summary = this.getTodayCostSummary();
+    return {
+      requests: summary.requests,
+      tokens: summary.totalTokens,
       avgContext: 0
     };
   }
 
   public getWeekSummary(): { requests: number; tokens: number } {
-    const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    const row = this.db.get<any>(
-      `SELECT
-        count(*) as requests,
-        sum(estimated_input_tokens + estimated_output_tokens) as tokens
-      FROM prompts
-      WHERE substr(timestamp, 1, 10) >= ?`,
-      [sevenDaysAgo]
-    );
-
-    if (row && (row.tokens || 0) > 0) {
-      return {
-        requests: row.requests || 0,
-        tokens: row.tokens || 0
-      };
-    }
-
-    const snapRow = this.db.get<any>(
-      `SELECT
-        count(*) as requests,
-        sum(cumulative_input_tokens + cumulative_output_tokens) as tokens
-      FROM usage_snapshots
-      WHERE substr(snapshot_at, 1, 10) >= ?`,
-      [sevenDaysAgo]
-    );
-
+    const summary = this.getWeekCostSummary();
     return {
-      requests: snapRow?.requests || 0,
-      tokens: snapRow?.tokens || 0
+      requests: summary.requests,
+      tokens: summary.totalTokens
     };
   }
 
-  public getTokensByCategory(): { category: string; promptCount: number; inputTokens: number; outputTokens: number; totalTokens: number }[] {
+  public getMonthSummary(): { requests: number; tokens: number } {
+    const summary = this.getMonthCostSummary();
+    return {
+      requests: summary.requests,
+      tokens: summary.totalTokens
+    };
+  }
+
+  public getTokensByCategory(costOptions?: CostCalcOptions): CategoryUsageSummary[] {
     const rows = this.db.all<any>(
       `SELECT
-        category,
+        p.category,
+        COALESCE(NULLIF(s.model, ''), 'Unknown') as model,
         count(*) as promptCount,
-        sum(estimated_input_tokens) as inputTokens,
-        sum(estimated_output_tokens) as outputTokens,
-        sum(estimated_input_tokens + estimated_output_tokens) as totalTokens
-      FROM prompts
-      GROUP BY category
-      ORDER BY totalTokens DESC`
+        sum(p.estimated_input_tokens) as inputTokens,
+        sum(p.estimated_output_tokens) as outputTokens
+      FROM prompts p
+      LEFT JOIN sessions s ON p.session_id = s.conversation_id
+      GROUP BY p.category, COALESCE(NULLIF(s.model, ''), 'Unknown')`
     );
 
-    return rows.map((r) => ({
-      category: r.category || 'Other',
-      promptCount: r.promptCount || 0,
-      inputTokens: r.inputTokens || 0,
-      outputTokens: r.outputTokens || 0,
-      totalTokens: r.totalTokens || 0
-    }));
+    const catMap = new Map<string, CategoryUsageSummary>();
+    for (const r of rows) {
+      const cat = r.category || 'Other';
+      const inTk = r.inputTokens || 0;
+      const outTk = r.outputTokens || 0;
+      const cost = CostCalculator.calculateCost(inTk, outTk, r.model, costOptions);
+      const cur = catMap.get(cat) || {
+        category: cat,
+        promptCount: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        totalUsd: 0,
+        totalInr: 0
+      };
+      cur.promptCount += r.promptCount || 0;
+      cur.inputTokens += inTk;
+      cur.outputTokens += outTk;
+      cur.totalTokens += inTk + outTk;
+      cur.totalUsd += cost.totalUsd;
+      cur.totalInr += cost.totalInr;
+      catMap.set(cat, cur);
+    }
+
+    return Array.from(catMap.values()).sort((a, b) => b.totalTokens - a.totalTokens);
   }
 
   public getTotalTokens(): number {

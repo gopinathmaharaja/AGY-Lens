@@ -196,6 +196,45 @@
           "type": "string",
           "default": "http://localhost:11434",
           "description": "Ollama local API endpoint."
+        },
+        "antigravity.cost.currency": {
+          "type": "string",
+          "enum": [
+            "USD",
+            "INR"
+          ],
+          "default": "USD",
+          "description": "Display currency for estimated token costs (USD or INR)."
+        },
+        "antigravity.cost.usdToInrRate": {
+          "type": "number",
+          "default": 86.5,
+          "description": "Exchange rate used to convert USD token cost estimates to INR."
+        },
+        "antigravity.cost.dailyBudgetUsd": {
+          "type": "number",
+          "default": 0,
+          "description": "Optional daily cost budget alert threshold in USD (0 disables alert)."
+        },
+        "antigravity.cost.monthlyBudgetUsd": {
+          "type": "number",
+          "default": 0,
+          "description": "Optional monthly (30-day) cost budget alert threshold in USD (0 disables alert)."
+        },
+        "antigravity.cost.customRates": {
+          "type": "object",
+          "default": {},
+          "description": "Custom per-model API pricing overrides in USD per 1M tokens: { \"model-id\": { \"inputPerMillion\": 1.0, \"outputPerMillion\": 4.0 } }."
+        },
+        "antigravity.sources.scanClaudeLogs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Index local Claude Code session logs (~/.claude/projects) if present on this machine."
+        },
+        "antigravity.sources.scanCodexLogs": {
+          "type": "boolean",
+          "default": true,
+          "description": "Index local OpenAI Codex / ChatGPT CLI session logs (~/.codex/sessions) if present on this machine."
         }
       }
     }
@@ -214,14 +253,16 @@
   },
   "devDependencies": {
     "@types/node": "^20.11.0",
-    "@types/react": "^18.2.48",
+    "@types/react": "^18.3.33",
     "@types/react-dom": "^18.2.18",
-    "@types/sql.js": "^1.4.9",
+    "@types/sql.js": "^1.16.1",
     "@types/vscode": "^1.85.0",
+    "@typescript-eslint/parser": "^7.18.0",
     "@vitejs/plugin-react": "^4.2.1",
-    "@vscode/vsce": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.20.0",
-    "prettier": "^3.2.4",
+    "eslint": "^8.57.1",
+    "prettier": "^3.10.3",
     "typescript": "^5.3.3",
     "vite": "^5.0.12",
     "vitest": "^1.2.1"
@@ -231,7 +272,7 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "recharts": "^2.10.4",
-    "sql.js": "^1.10.2",
+    "sql.js": "^1.17.0",
     "zod": "^3.22.4"
   }
 }
