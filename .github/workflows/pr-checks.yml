@@ -1,60 +1,89 @@
-name: PR Checks & Gatekeeper
+name: PR Validation & Merge Policy
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, closed]
-    branches: [master, main]
+    branches:
+      - main
+      - master
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - closed
+
   pull_request_review:
-    types: [submitted, edited, dismissed]
+    types:
+      - submitted
+      - edited
+      - dismissed
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
-  pull-requests: write
-  checks: read
-  statuses: read
+  contents: read
+  pull-requests: read
 
 jobs:
-  pr-checks:
-    name: PR Checks (TypeScript, Vitest, Build & VSIX)
-    if: (github.event.pull_request.base.ref == 'master' || github.event.pull_request.base.ref == 'main') && github.event.action != 'closed'
+
+  # ----------------------------------------
+  # 1. Code Quality & Validation
+  # ----------------------------------------
+  quality-checks:
+    name: Quality Checks
+    if: >
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20.x'
-          cache: 'npm'
+          node-version: 22
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Verify TypeScript compilation (Extension & Webview)
-        run: npm run compile && npx tsc -p tsconfig.webview.json --noEmit
+      - name: ESLint
+        run: npm run lint --if-present
 
-      - name: Run Vitest unit tests
-        run: npm test
+      - name: TypeScript compilation and validation (Extension & Webview)
+        run: |
+          npm run compile
+          npx tsc -p tsconfig.webview.json --noEmit
 
-      - name: Build Webview and Extension
-        run: npm run build
+      - name: Run tests
+        run: npm test --if-present
 
-      - name: Verify Extension Packaging (vsce)
+      - name: Package VS Code extension
         run: npm run package
 
-  verify-author-approval:
-    name: Verify Main Author Approval
-    if: (github.event.pull_request.base.ref == 'master' || github.event.pull_request.base.ref == 'main') && github.event.action != 'closed'
+  # ----------------------------------------
+  # 2. PR Approval Policy
+  # ----------------------------------------
+  approval-policy:
+    name: PR Approval Policy
+    if: >
+      (github.event_name == 'pull_request' && github.event.action != 'closed' || github.event_name == 'pull_request_review') &&
+      (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
+
+    permissions:
+      pull-requests: read
+
     outputs:
       approved: ${{ steps.check_approval.outputs.approved }}
+
     steps:
-      - name: Check Main Author Approval
+      - name: Check PR author and approval
         id: check_approval
         uses: actions/github-script@v7
         env:
@@ -62,116 +91,117 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const mainAuthor = (process.env.MAIN_AUTHOR || context.repo.owner).trim().toLowerCase();
-            const pr = context.payload.pull_request;
-            const prNumber = pr.number;
-            const prAuthor = pr.user.login.toLowerCase();
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const prNumber = context.payload.pull_request.number;
 
-            core.info(`Configured Main Author: @${mainAuthor}`);
-            core.info(`PR #${prNumber} opened by: @${prAuthor}`);
-
-            // If the PR was created by the main author, approval is intrinsically granted
-            if (prAuthor === mainAuthor) {
-              core.info(`PR #${prNumber} was authored by the main author (@${mainAuthor}). Author approval satisfied.`);
-              core.setOutput('approved', 'true');
-              return;
-            }
-
-            // Fetch all reviews for this PR
-            const reviews = await github.paginate(github.rest.pulls.listReviews, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: prNumber,
-              per_page: 100,
+            const pr = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber
             });
 
-            // Find reviews submitted by the main author
-            const authorReviews = reviews.filter(
-              r => r.user && r.user.login.toLowerCase() === mainAuthor
+            const author = pr.data.user.login;
+            const repositoryOwner = (process.env.MAIN_AUTHOR || owner).trim();
+
+            core.info(`Configured repository owner: @${repositoryOwner}`);
+            core.info(`PR #${prNumber} author: @${author}`);
+
+            // PRs authored by the repository owner are auto-satisfied
+            if (author.toLowerCase() === repositoryOwner.toLowerCase()) {
+              core.info("PR created by repository owner.");
+              core.info("Approval is not required.");
+              core.setOutput('approved', 'true');
+              return;
+            }
+
+            const reviews = await github.paginate(
+              github.rest.pulls.listReviews,
+              {
+                owner,
+                repo,
+                pull_number: prNumber,
+                per_page: 100
+              }
             );
 
-            if (authorReviews.length === 0) {
+            // Evaluate only the latest non-comment review from the repository owner
+            const ownerReviews = reviews.filter(
+              (r) =>
+                r.user &&
+                r.user.login.toLowerCase() === repositoryOwner.toLowerCase() &&
+                r.state !== "COMMENTED"
+            );
+
+            if (ownerReviews.length === 0) {
               core.setFailed(
-                `Merge Gate: PR #${prNumber} has not yet been reviewed by main author (@${mainAuthor}). ` +
-                `An approving review is strictly required before merging.`
+                `Repository owner (@${repositoryOwner}) approval is required before merging.`
               );
               core.setOutput('approved', 'false');
               return;
             }
 
-            // Use the latest review submitted by the main author
-            const latestReview = authorReviews[authorReviews.length - 1];
-            core.info(`Latest review from @${mainAuthor}: ${latestReview.state}`);
+            const latestOwnerReview = ownerReviews[ownerReviews.length - 1];
+            core.info(`Latest review from @${repositoryOwner}: ${latestOwnerReview.state}`);
 
-            if (latestReview.state === 'APPROVED') {
-              core.info(`PR #${prNumber} is APPROVED by main author (@${mainAuthor}).`);
-              core.setOutput('approved', 'true');
-            } else {
+            if (latestOwnerReview.state !== "APPROVED") {
               core.setFailed(
-                `Merge Gate: Latest review from main author (@${mainAuthor}) is '${latestReview.state}'. ` +
-                `An 'APPROVED' review is required before merging.`
+                `Latest review from repository owner (@${repositoryOwner}) is '${latestOwnerReview.state}'. An 'APPROVED' review is required before merging.`
               );
               core.setOutput('approved', 'false');
+            } else {
+              core.info("PR approved by repository owner. Merge is allowed.");
+              core.setOutput('approved', 'true');
             }
 
-  merge-pr:
-    name: Merge PR to Base Branch
-    needs: [pr-checks, verify-author-approval]
-    if: (github.event.pull_request.base.ref == 'master' || github.event.pull_request.base.ref == 'main') && github.event.action != 'closed' && !github.event.pull_request.draft && needs.verify-author-approval.outputs.approved == 'true'
+  # ----------------------------------------
+  # 3. Auto Merge Owner PR
+  # ----------------------------------------
+  auto-merge:
+    name: Auto Merge Owner PR
+    if: >
+      github.event_name == 'pull_request' &&
+      github.event.action != 'closed' &&
+      (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'master') &&
+      github.event.pull_request.user.login == (vars.MAIN_AUTHOR || github.repository_owner) &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.draft == false &&
+      needs.approval-policy.outputs.approved == 'true'
+    needs:
+      - quality-checks
+      - approval-policy
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Enable auto merge
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          gh pr merge "$PR_URL" --auto --squash || {
+            echo "::error::Failed to enable auto-merge. Verify: (1) Settings > General > Pull Requests > 'Allow auto-merge' is enabled, (2) Settings > Rules > Rulesets required checks (e.g. Code Scanning / Coverage / Quality) are configured or relaxed, and (3) Settings > Actions > General grants read and write permissions."
+            exit 1
+          }
 
-      - name: Execute Pull Request Merge
-        uses: actions/github-script@v7
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          script: |
-            const pr = context.payload.pull_request;
-            const prNumber = pr.number;
-            const prTitle = pr.title;
-
-            core.info(`All PR checks passed and main author approval confirmed. Merging PR #${prNumber} into ${pr.base.ref}...`);
-
-            try {
-              const mergeResult = await github.rest.pulls.merge({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                pull_number: prNumber,
-                merge_method: 'squash',
-                commit_title: `${prTitle} (#${prNumber})`,
-                commit_message: `Squash merged PR #${prNumber} to ${pr.base.ref} after PR checks and author approval.`,
-              });
-
-              if (mergeResult.data.merged) {
-                core.info(`Successfully merged PR #${prNumber} into ${pr.base.ref}!`);
-
-                const headRepo = pr.head.repo;
-                if (!headRepo || headRepo.full_name.toLowerCase() !== context.repo.owner.toLowerCase() + '/' + context.repo.repo.toLowerCase()) {
-                  core.info(`Skipping deletion of head branch '${pr.head.ref}' because it belongs to a fork or its repository is unavailable.`);
-                } else {
-                  await github.rest.git.deleteRef({
-                    owner: context.repo.owner,
-                    repo: context.repo.repo,
-                    ref: `heads/${pr.head.ref}`,
-                  });
-                  core.info(`Deleted merged head branch '${pr.head.ref}'.`);
-                }
-              } else {
-                core.setFailed(`Merge failed: ${mergeResult.data.message}`);
-              }
-            } catch (error) {
-              core.setFailed(
-                `Failed to automatically merge PR #${prNumber}: ${error.message}. ` +
-                `Ensure GitHub Actions has 'Read and write permissions' enabled under Settings > Actions > General.`
-              );
-            }
-
+  # ----------------------------------------
+  # 4. Delete Merged Head Branch
+  # ----------------------------------------
   delete-merged-head-branch:
     name: Delete Merged Head Branch
-    if: (github.event.pull_request.base.ref == 'master' || github.event.pull_request.base.ref == 'main') && github.event.pull_request.merged == true
+    if: >
+      github.event_name == 'pull_request' &&
+      github.event.action == 'closed' &&
+      github.event.pull_request.merged == true &&
+      (github.event.pull_request.base.ref == 'main' || github.event.pull_request.base.ref == 'master')
     runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
     steps:
       - name: Delete head branch after merge
         uses: actions/github-script@v7
@@ -180,16 +210,24 @@ jobs:
           script: |
             const pr = context.payload.pull_request;
             const headRepo = pr.head.repo;
+            const currentRepo = `${context.repo.owner}/${context.repo.repo}`.toLowerCase();
 
-            if (!headRepo || headRepo.full_name.toLowerCase() !== context.repo.owner.toLowerCase() + '/' + context.repo.repo.toLowerCase()) {
+            if (!headRepo || headRepo.full_name.toLowerCase() !== currentRepo) {
               core.info(`Skipping deletion of head branch '${pr.head.ref}' because it belongs to a fork or its repository is unavailable.`);
               return;
             }
 
-            await github.rest.git.deleteRef({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              ref: `heads/${pr.head.ref}`,
-            });
-
-            core.info(`Deleted merged head branch '${pr.head.ref}'.`);
+            try {
+              await github.rest.git.deleteRef({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                ref: `heads/${pr.head.ref}`,
+              });
+              core.info(`Deleted merged head branch '${pr.head.ref}'.`);
+            } catch (error) {
+              if (error.status === 422 || error.status === 404) {
+                core.info(`Head branch '${pr.head.ref}' was already deleted.`);
+                return;
+              }
+              throw error;
+            }
