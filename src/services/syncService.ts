@@ -3,6 +3,8 @@ import { AntigravityCollector } from '../collectors/antigravityCollector';
 import { TranscriptCollector } from '../collectors/transcriptCollector';
 import { QuotaCollector } from '../collectors/quotaCollector';
 import { HistoryCollector } from '../collectors/historyCollector';
+import { ExternalAiCollector } from '../collectors/externalAiCollector';
+import { CostCalculator } from './costCalculator';
 import { StatusParser } from '../parsers/statusParser';
 import { PromptAnalyzer } from '../analytics/promptAnalyzer';
 import { SessionRepository } from '../database/repositories/sessionRepository';
@@ -18,6 +20,7 @@ export class SyncService {
   private isSyncing = false;
   private hasPerformedInitialFullScan = false;
   private historyCollector: HistoryCollector;
+  private externalAiCollector: ExternalAiCollector;
   private lastSnapshot?: AntigravityUsageSnapshot;
   private onSnapshotUpdatedEmitter = new vscode.EventEmitter<AntigravityUsageSnapshot>();
   public readonly onSnapshotUpdated = this.onSnapshotUpdatedEmitter.event;
@@ -33,6 +36,7 @@ export class SyncService {
     private outputChannel: vscode.OutputChannel
   ) {
     this.historyCollector = new HistoryCollector();
+    this.externalAiCollector = new ExternalAiCollector();
   }
 
   public start(): void {
@@ -149,8 +153,19 @@ export class SyncService {
         source: 'observed'
       });
 
-      const todaySummary = this.usageRepo.getTodaySummary();
-      const weekSummary = this.usageRepo.getWeekSummary();
+      const settings = SettingsService.getSettings();
+      const costOptions = {
+        exchangeRate: settings.cost.usdToInrRate,
+        customRates: settings.cost.customRates
+      };
+      const todayCost = this.usageRepo.getTodayCostSummary(costOptions);
+      const weekCost = this.usageRepo.getWeekCostSummary(costOptions);
+      const monthCost =
+        settings.cost.monthMode === 'calendar'
+          ? this.usageRepo.getCalendarMonthCostSummary(costOptions)
+          : this.usageRepo.getMonthCostSummary(costOptions);
+      const allTimeCost = this.usageRepo.getAllTimeCostSummary(costOptions);
+
       let activeTurnCount = 0;
       if (activeConvId) {
         const existingSession = this.sessionRepo.getByConversationId(activeConvId);
@@ -173,10 +188,22 @@ export class SyncService {
         agentState,
         workspace: vscode.workspace.name || '',
         isEstimate: false,
-        todayTokens: todaySummary.tokens,
-        todayPrompts: todaySummary.requests,
-        weekTokens: weekSummary.tokens,
-        weekPrompts: weekSummary.requests,
+        todayTokens: todayCost.totalTokens,
+        todayInputTokens: todayCost.inputTokens,
+        todayOutputTokens: todayCost.outputTokens,
+        todayPrompts: todayCost.requests,
+        todayCostUsd: todayCost.totalUsd,
+        weekTokens: weekCost.totalTokens,
+        weekPrompts: weekCost.requests,
+        weekCostUsd: weekCost.totalUsd,
+        monthTokens: monthCost.totalTokens,
+        monthPrompts: monthCost.requests,
+        monthCostUsd: monthCost.totalUsd,
+        totalTokens: allTimeCost.totalTokens,
+        totalPrompts: allTimeCost.requests,
+        totalCostUsd: allTimeCost.totalUsd,
+        currency: settings.cost.currency,
+        usdToInrRate: settings.cost.usdToInrRate,
         turnCount: activeTurnCount
       });
 
@@ -217,7 +244,7 @@ export class SyncService {
           continue;
         }
 
-        const convModel = parsed.currentModel || 'Gemini 3.8 Flash (High)';
+        const convModel = parsed.currentModel || this.antigravityCollector.getCurrentModel() || 'Unknown';
 
         this.sessionRepo.upsert({
           conversation_id: conv.id,
@@ -291,6 +318,58 @@ export class SyncService {
       this.outputChannel.appendLine(`[WARN] Error reading history.jsonl: ${hErr.message}`);
     }
 
+    // Ingest optional local Claude Code (~/.claude) and OpenAI Codex (~/.codex) logs
+    if (settings.sources.scanClaudeLogs || settings.sources.scanCodexLogs) {
+      const externalSessions = [
+        ...(settings.sources.scanClaudeLogs ? this.externalAiCollector.collectClaudeSessions() : []),
+        ...(settings.sources.scanCodexLogs ? this.externalAiCollector.collectCodexSessions() : [])
+      ];
+
+      for (const ext of externalSessions) {
+        try {
+          const existingSession = this.sessionRepo.getByConversationId(ext.conversationId);
+          if (existingSession && existingSession.step_count === ext.stepCount && existingSession.step_count > 0) {
+            convCount++;
+            continue;
+          }
+
+          this.sessionRepo.upsert({
+            conversation_id: ext.conversationId,
+            source: ext.source,
+            workspace: ext.workspace,
+            model: ext.model,
+            started_at: ext.startedAt,
+            ended_at: ext.lastActiveAt,
+            agent_state: 'IDLE',
+            step_count: ext.stepCount,
+            user_prompt_count: ext.prompts.length,
+            total_estimated_input_tokens: ext.inputTokens,
+            total_estimated_output_tokens: ext.outputTokens,
+            last_synced_step: ext.stepCount
+          });
+
+          if (settings.privacy.storePrompts) {
+            const inserted = this.ingestUserPrompts(ext.conversationId, ext.source, ext.prompts, settings);
+            promptCount += inserted;
+          }
+
+          this.usageRepo.upsertSnapshot({
+            session_id: ext.conversationId,
+            source: ext.source,
+            snapshot_at: ext.lastActiveAt,
+            cumulative_input_tokens: ext.inputTokens,
+            cumulative_output_tokens: ext.outputTokens,
+            step_count: ext.stepCount,
+            model: ext.model
+          });
+
+          convCount++;
+        } catch (extErr: any) {
+          this.outputChannel.appendLine(`[WARN] Error scanning external session ${ext.conversationId}: ${extErr.message}`);
+        }
+      }
+    }
+
     this.outputChannel.appendLine(`[INFO] Scan complete: ${convCount} conversations and ${promptCount} prompts indexed.`);
     return { conversations: convCount, prompts: promptCount };
   }
@@ -339,6 +418,7 @@ export class SyncService {
 
   private notifiedLongSessions = new Set<string>();
   private notifiedMilestones = new Set<number>();
+  private notifiedBudgets = new Set<string>();
   private lastQualityAlertTime = 0;
 
   private checkThresholds(snapshot: AntigravityUsageSnapshot): void {
@@ -376,6 +456,30 @@ export class SyncService {
         );
         break;
       }
+    }
+
+    // Budget alerts (daily & monthly in user's preferred currency)
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const monthKey = todayKey.slice(0, 7);
+    if (
+      settings.cost.dailyBudgetUsd > 0 &&
+      (snapshot.todayCostUsd || 0) >= settings.cost.dailyBudgetUsd &&
+      !this.notifiedBudgets.has(`daily-${todayKey}`)
+    ) {
+      this.notifiedBudgets.add(`daily-${todayKey}`);
+      const spent = CostCalculator.formatCurrency(snapshot.todayCostUsd || 0, settings.cost.currency, settings.cost.usdToInrRate);
+      const limit = CostCalculator.formatCurrency(settings.cost.dailyBudgetUsd, settings.cost.currency, settings.cost.usdToInrRate);
+      vscode.window.showWarningMessage(`Daily AI cost budget reached: ${spent} / ${limit}`);
+    }
+    if (
+      settings.cost.monthlyBudgetUsd > 0 &&
+      (snapshot.monthCostUsd || 0) >= settings.cost.monthlyBudgetUsd &&
+      !this.notifiedBudgets.has(`monthly-${monthKey}`)
+    ) {
+      this.notifiedBudgets.add(`monthly-${monthKey}`);
+      const spent = CostCalculator.formatCurrency(snapshot.monthCostUsd || 0, settings.cost.currency, settings.cost.usdToInrRate);
+      const limit = CostCalculator.formatCurrency(settings.cost.monthlyBudgetUsd, settings.cost.currency, settings.cost.usdToInrRate);
+      vscode.window.showWarningMessage(`Monthly AI cost budget reached: ${spent} / ${limit}`);
     }
 
     // Low prompt quality trend alert (last 5 prompts scored < 40)

@@ -5,17 +5,20 @@ import * as os from 'os';
 import '../setup';
 import { AppDatabase } from '../../src/database/database';
 import { PromptRepository } from '../../src/database/repositories/promptRepository';
+import { SessionRepository } from '../../src/database/repositories/sessionRepository';
 import { UsageRepository } from '../../src/database/repositories/usageRepository';
 
 describe('UsageRepository Token Metrics (Phase 4)', () => {
   let tempDir: string;
   let db: AppDatabase;
+  let sessionRepo: SessionRepository;
   let promptRepo: PromptRepository;
   let usageRepo: UsageRepository;
 
   beforeAll(() => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'antigravity-token-test-'));
     db = new AppDatabase(tempDir, 'test.db');
+    sessionRepo = new SessionRepository(db);
     promptRepo = new PromptRepository(db);
     usageRepo = new UsageRepository(db);
   });
@@ -125,5 +128,89 @@ describe('UsageRepository Token Metrics (Phase 4)', () => {
     // CLI had today prompt 1 (1500) + old prompt (1000) = 2500
     expect(cli!.totalTokens).toBe(2500);
     expect(cli!.promptCount).toBe(2);
+  });
+
+  it('calculates Today, 7-Day, Month (30d), and All-Time USD/INR cost summaries accurately', () => {
+    // Associate sessions with distinct AI models: Gemini, Claude, ChatGPT
+    sessionRepo.upsert({
+      conversation_id: 's-today',
+      source: 'cli',
+      workspace: '',
+      model: 'Gemini 4 Hydrogen (Medium)',
+      started_at: new Date().toISOString(),
+      agent_state: 'IDLE',
+      step_count: 2
+    });
+    sessionRepo.upsert({
+      conversation_id: 's-week',
+      source: 'claude',
+      workspace: '',
+      model: 'Claude Sonnet 4.6 (Thinking)',
+      started_at: new Date(Date.now() - 3 * 86400000).toISOString(),
+      agent_state: 'IDLE',
+      step_count: 1
+    });
+    sessionRepo.upsert({
+      conversation_id: 's-old',
+      source: 'codex',
+      workspace: '',
+      model: 'gpt-4o',
+      started_at: new Date(Date.now() - 10 * 86400000).toISOString(),
+      agent_state: 'IDLE',
+      step_count: 1
+    });
+
+    // Add a 45-day-old prompt (outside 30d month, inside all-time)
+    promptRepo.insert({
+      session_id: 's-ancient',
+      step_index: 0,
+      prompt: 'ancient prompt',
+      category: 'Other',
+      estimated_input_tokens: 1000,
+      estimated_output_tokens: 2000,
+      source: 'cli',
+      timestamp: new Date(Date.now() - 45 * 86400000).toISOString(),
+      prompt_score: 50
+    });
+
+    const opts = { exchangeRate: 86 };
+    const today = usageRepo.getTodayCostSummary(opts);
+    const week = usageRepo.getWeekCostSummary(opts);
+    const month = usageRepo.getMonthCostSummary(opts);
+    const allTime = usageRepo.getAllTimeCostSummary(opts);
+
+    expect(today.totalTokens).toBe(4500);
+    expect(week.totalTokens).toBe(9500);
+    expect(month.totalTokens).toBe(10500);
+    expect(allTime.totalTokens).toBe(13500);
+
+    expect(allTime.totalUsd).toBeGreaterThan(month.totalUsd);
+    expect(month.totalUsd).toBeGreaterThan(week.totalUsd);
+    expect(week.totalUsd).toBeGreaterThan(today.totalUsd);
+    expect(allTime.totalInr).toBeCloseTo(allTime.totalUsd * 86, 5);
+
+    const providers = usageRepo.getUsageByProvider(opts);
+    expect(providers.some((p) => p.provider === 'gemini')).toBe(true);
+    expect(providers.some((p) => p.provider === 'claude')).toBe(true);
+    expect(providers.some((p) => p.provider === 'gpt')).toBe(true);
+
+    const daily = usageRepo.getDailyUsage(30, opts);
+    expect(daily.length).toBeGreaterThan(0);
+    expect(daily[0].totalUsd).toBeGreaterThan(0);
+    expect(daily[0].totalInr).toBeCloseTo((daily[0].totalUsd || 0) * 86, 5);
+
+    const calMonth = usageRepo.getCalendarMonthCostSummary(opts);
+    expect(calMonth.totalTokens).toBeGreaterThanOrEqual(today.totalTokens);
+    expect(calMonth.totalInr).toBeCloseTo(calMonth.totalUsd * 86, 5);
+
+    const calForecast = usageRepo.getCostForecast('calendar', opts);
+    expect(calForecast.monthMode).toBe('calendar');
+    expect(calForecast.daysInMonth).toBeGreaterThanOrEqual(28);
+    expect(calForecast.projectedMonthUsd).toBeGreaterThanOrEqual(calForecast.currentSpendUsd);
+
+    const rollingForecast = usageRepo.getCostForecast('rolling30', opts);
+    expect(rollingForecast.monthMode).toBe('rolling30');
+    expect(rollingForecast.daysElapsed).toBe(30);
+    expect(rollingForecast.projectedMonthInr).toBeCloseTo(rollingForecast.projectedMonthUsd * 86, 5);
   });
 });

@@ -96,11 +96,13 @@ export class ModelParser {
       .split('-')
       .map((part) => {
         if (/^(gpt|oss)$/i.test(part)) return part.toUpperCase();
+        if (/^\d+o$/i.test(part)) return part.toLowerCase();
         if (/^\d+(\.\d+)?$/.test(part)) return part;
         if (/^\d+b$/i.test(part)) return part.toUpperCase();
         return part.charAt(0).toUpperCase() + part.slice(1);
       })
-      .join(' ');
+      .join(' ')
+      .replace(/\bGPT (\d+(?:\.\d+)?o?)\b/g, 'GPT-$1');
 
     return `${formattedBase}${suffix}`;
   }

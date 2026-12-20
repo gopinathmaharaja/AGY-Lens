@@ -69,12 +69,16 @@ export class UsageAnalyzer {
     const totalChars = prompts.reduce((sum, p) => sum + p.prompt.length, 0);
     const avgPromptLength = Math.round(totalChars / prompts.length);
 
-    // Calculate tokens from prompts if available, else usages
+    // Calculate tokens from prompts if available, else usages (supports both snake_case UsageRecord and camelCase DailyUsageSummary)
     const promptTokens = prompts.reduce(
       (sum, p) => sum + (p.estimated_input_tokens || 0) + (p.estimated_output_tokens || 0),
       0
     );
-    const usageTokens = usages.reduce((sum, u) => sum + (u.input_tokens || 0) + (u.output_tokens || 0), 0);
+    const usageTokens = usages.reduce(
+      (sum, u: any) =>
+        sum + (u.input_tokens ?? u.inputTokens ?? 0) + (u.output_tokens ?? u.outputTokens ?? 0),
+      0
+    );
     const totalTokens = promptTokens > 0 ? promptTokens : usageTokens;
 
     // Count categories
@@ -217,13 +221,17 @@ export class UsageAnalyzer {
       (sum, p) => sum + (p.estimated_input_tokens || 0) + (p.estimated_output_tokens || 0),
       0
     );
-    const usageTokens = usages.reduce((sum, u) => sum + (u.input_tokens || 0) + (u.output_tokens || 0), 0);
+    const usageTokens = usages.reduce(
+      (sum, u: any) =>
+        sum + (u.input_tokens ?? u.inputTokens ?? 0) + (u.output_tokens ?? u.outputTokens ?? 0),
+      0
+    );
     const totalTokens = promptTokens > 0 ? promptTokens : usageTokens;
 
     const avgPromptScore =
       activePrompts.length > 0 ? Math.round(activePrompts.reduce((s, p) => s + p.prompt_score, 0) / activePrompts.length) : 0;
 
-    const topModel = modelStats.length > 0 ? modelStats[0].model : 'Gemini 3.8 Flash (High)';
+    const topModel = modelStats.length > 0 ? modelStats[0].model : 'Unknown';
 
     // Category distribution
     const catCounts = new Map<string, number>();
@@ -254,7 +262,7 @@ export class UsageAnalyzer {
     for (const p of activePrompts) {
       if (p.source === 'ide') ideCount++;
       else if (p.source === 'app') appCount++;
-      else cliCount++;
+      else if (p.source === 'cli') cliCount++;
     }
 
     // Top 5 most expensive prompts

@@ -22,7 +22,11 @@ export class QuotaPredictor {
       };
     }
 
-    const totalTokens = recentUsage.reduce((sum, u) => sum + (u.input_tokens || 0) + (u.output_tokens || 0), 0);
+    const totalTokens = recentUsage.reduce(
+      (sum, u: any) =>
+        sum + (u.input_tokens ?? u.inputTokens ?? 0) + (u.output_tokens ?? u.outputTokens ?? 0),
+      0
+    );
     const hourlyBurnRate = Math.round(totalTokens / Math.max(1, recentUsage.length / 5));
 
     const hasRealQuota = latestQuota?.remaining !== null && latestQuota?.remaining !== undefined;

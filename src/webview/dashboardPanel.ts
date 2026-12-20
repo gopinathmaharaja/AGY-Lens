@@ -12,6 +12,9 @@ import { PromptAnalyzer } from '../analytics/promptAnalyzer';
 import { PromptImprover } from '../analytics/promptImprover';
 import { ModelRecommendationEngine } from '../recommendations/modelRecommendation';
 import { AntigravityCollector } from '../collectors/antigravityCollector';
+import { SettingsService } from '../services/settingsService';
+import { CostCalculator } from '../services/costCalculator';
+import { ExchangeRateService } from '../services/exchangeRateService';
 
 export class DashboardPanel {
   public static currentPanel: DashboardPanel | undefined;
@@ -133,6 +136,84 @@ export class DashboardPanel {
             await vscode.env.clipboard.writeText(message.text);
             vscode.window.showInformationMessage('Copied to clipboard!');
             break;
+          case 'setCurrency':
+            if (message.currency === 'USD' || message.currency === 'INR') {
+              await SettingsService.setCurrency(message.currency);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          case 'setExchangeRate': {
+            const parsedRate = Number(message.rate);
+            if (Number.isFinite(parsedRate) && parsedRate > 0) {
+              await SettingsService.setUsdToInrRate(parsedRate);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'refreshExchangeRate': {
+            const currentSettings = SettingsService.getSettings();
+            const result = await ExchangeRateService.fetchUsdToInr(currentSettings.cost.usdToInrRate);
+            if (result.source === 'live') {
+              await SettingsService.setUsdToInrRate(result.rate);
+              await this.syncService.sync();
+            }
+            this.postMessage({ type: 'exchangeRateUpdated', result });
+            await this.sendData();
+            break;
+          }
+          case 'setMonthMode': {
+            if (message.mode === 'rolling30' || message.mode === 'calendar') {
+              await SettingsService.setMonthMode(message.mode);
+              await this.sendData();
+            }
+            break;
+          }
+          case 'setCustomRate': {
+            const modelId = typeof message.modelId === 'string' ? message.modelId.trim() : '';
+            const inputPerMillion = Number(message.inputPerMillion);
+            const outputPerMillion = Number(message.outputPerMillion);
+            if (
+              modelId &&
+              Number.isFinite(inputPerMillion) &&
+              inputPerMillion >= 0 &&
+              Number.isFinite(outputPerMillion) &&
+              outputPerMillion >= 0
+            ) {
+              await SettingsService.setCustomModelRate(modelId, { inputPerMillion, outputPerMillion });
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'resetCustomRate': {
+            const modelId = typeof message.modelId === 'string' ? message.modelId.trim() : '';
+            if (modelId) {
+              await SettingsService.setCustomModelRate(modelId, null);
+              await this.syncService.sync();
+              await this.sendData();
+            }
+            break;
+          }
+          case 'resetAllCustomRates': {
+            await SettingsService.resetCustomRates();
+            await this.syncService.sync();
+            await this.sendData();
+            break;
+          }
+          case 'setBudgets': {
+            const dailyUsd = Number(message.dailyBudgetUsd);
+            const monthlyUsd = Number(message.monthlyBudgetUsd);
+            if (Number.isFinite(dailyUsd) && dailyUsd >= 0 && Number.isFinite(monthlyUsd) && monthlyUsd >= 0) {
+              await SettingsService.setBudgets(dailyUsd, monthlyUsd);
+              await this.sendData();
+            }
+            break;
+          }
+          case 'exportData':
+            await vscode.commands.executeCommand('antigravity.exportData');
+            break;
         }
       },
       null,
@@ -162,18 +243,74 @@ export class DashboardPanel {
 
   public async sendData(): Promise<void> {
     if (this.isDisposed) return;
+    const settings = SettingsService.getSettings();
+    const costOptions = {
+      exchangeRate: settings.cost.usdToInrRate,
+      customRates: settings.cost.customRates
+    };
     const snapshot = this.syncService.getLastSnapshot();
-    const todaySummary = this.usageRepo.getTodaySummary();
-    const weekSummary = this.usageRepo.getWeekSummary();
+    const todayCost = this.usageRepo.getTodayCostSummary(costOptions);
+    const weekCost = this.usageRepo.getWeekCostSummary(costOptions);
+    const rollingMonthCost = this.usageRepo.getMonthCostSummary(costOptions);
+    const calendarMonthCost = this.usageRepo.getCalendarMonthCostSummary(costOptions);
+    const monthCost = settings.cost.monthMode === 'calendar' ? calendarMonthCost : rollingMonthCost;
+    const allTimeCost = this.usageRepo.getAllTimeCostSummary(costOptions);
+    const costForecast = this.usageRepo.getCostForecast(settings.cost.monthMode, costOptions);
+    const todaySummary = { requests: todayCost.requests, tokens: todayCost.totalTokens, avgContext: 0 };
+    const weekSummary = { requests: weekCost.requests, tokens: weekCost.totalTokens };
     const availableModels = await this.antigravityCollector.fetchAvailableModels();
     if (this.isDisposed) return;
-    const dailyUsage = this.usageRepo.getDailyUsage(30);
-    const modelUsage = this.usageRepo.getModelUsage();
+    const dailyUsage = this.usageRepo.getDailyUsage(30, costOptions);
+    const modelUsage = this.usageRepo.getModelUsage(costOptions);
+    const providerUsage = this.usageRepo.getUsageByProvider(costOptions);
+    const pricingCatalog = CostCalculator.getBenchmarkCatalog(settings.cost.customRates);
+    const modelComparison = CostCalculator.compareModels(
+      allTimeCost.inputTokens,
+      allTimeCost.outputTokens,
+      allTimeCost.totalUsd,
+      costOptions
+    );
     const currentModel = this.antigravityCollector.getCurrentModel(modelUsage[0]?.model);
     const usageBySource = this.usageRepo.getUsageBySource();
-    const tokensByCategory = this.usageRepo.getTokensByCategory();
-    const recentPrompts = this.promptRepo.getRecent(500);
-    const recentSessions = this.sessionRepo.getRecent(100);
+    const tokensByCategory = this.usageRepo.getTokensByCategory(costOptions);
+    const rawPrompts = this.promptRepo.getRecent(500);
+    const rawSessions = this.sessionRepo.getRecent(100);
+
+    const sessionModelMap = new Map<string, string>();
+    const recentSessions = rawSessions.map((s) => {
+      sessionModelMap.set(s.conversation_id, s.model || 'Unknown');
+      const cost = CostCalculator.calculateCost(
+        s.total_estimated_input_tokens || 0,
+        s.total_estimated_output_tokens || 0,
+        s.model || 'Unknown',
+        costOptions
+      );
+      return {
+        ...s,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        estimatedCostUsd: cost.totalUsd,
+        estimatedCostInr: cost.totalInr
+      };
+    });
+
+    const recentPrompts = rawPrompts.map((p) => {
+      const model = sessionModelMap.get(p.session_id) || 'Unknown';
+      const cost = CostCalculator.calculateCost(
+        p.estimated_input_tokens || 0,
+        p.estimated_output_tokens || 0,
+        model,
+        costOptions
+      );
+      return {
+        ...p,
+        model,
+        inputUsd: cost.inputUsd,
+        outputUsd: cost.outputUsd,
+        estimatedCostUsd: cost.totalUsd,
+        estimatedCostInr: cost.totalInr
+      };
+    });
     const expensivePrompts = this.promptRepo.getExpensivePrompts(20000, 10);
     const categoryDistribution = this.promptRepo.getCategoryDistribution();
     const avgScore = this.promptRepo.getAverageScore();
@@ -205,6 +342,19 @@ export class DashboardPanel {
       type: 'dashboardData',
       payload: {
         snapshot,
+        costSettings: settings.cost,
+        costSummaries: {
+          today: todayCost,
+          week: weekCost,
+          month: monthCost,
+          rollingMonth: rollingMonthCost,
+          calendarMonth: calendarMonthCost,
+          allTime: allTimeCost
+        },
+        costForecast,
+        providerUsage,
+        pricingCatalog,
+        modelComparison,
         todaySummary,
         weekSummary,
         currentModel,
@@ -707,7 +857,7 @@ export class DashboardPanel {
       const week = data.weekSummary || {};
 
       const modelEl = document.getElementById('val-model');
-      if (modelEl) modelEl.textContent = data.currentModel || snap.model || 'Gemini 3.8 Flash';
+      if (modelEl) modelEl.textContent = data.currentModel || snap.model || 'Unknown';
 
       const stateEl = document.getElementById('val-agent-state');
       if (stateEl) stateEl.textContent = 'Runtime: ' + (snap.agentState || 'IDLE');

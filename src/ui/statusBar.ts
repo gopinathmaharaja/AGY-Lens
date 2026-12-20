@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { AntigravityUsageSnapshot } from '../types/usage';
-import { StatusParser } from '../parsers/statusParser';
+import { CostCalculator } from '../services/costCalculator';
 
 export class StatusBarManager implements vscode.Disposable {
   private statusBarItem: vscode.StatusBarItem;
@@ -37,8 +37,15 @@ export class StatusBarManager implements vscode.Disposable {
       icon = '$(error)';
     }
 
+    const currency = snapshot.currency || 'USD';
+    const rate = snapshot.usdToInrRate || 86.5;
+    const todayCostFmt = CostCalculator.formatCurrency(snapshot.todayCostUsd || 0, currency, rate);
+    const weekCostFmt = CostCalculator.formatCurrency(snapshot.weekCostUsd || 0, currency, rate);
+    const monthCostFmt = CostCalculator.formatCurrency(snapshot.monthCostUsd || 0, currency, rate);
+    const totalCostFmt = CostCalculator.formatCurrency(snapshot.totalCostUsd || 0, currency, rate);
+
     const todayTokensK = Math.round((snapshot.todayTokens || 0) / 1000);
-    this.statusBarItem.text = `${icon} AG: ${shortModel} | ${todayTokensK}k`;
+    this.statusBarItem.text = `${icon} AG: ${shortModel} | ${todayTokensK}k (${todayCostFmt})`;
 
     const md = new vscode.MarkdownString();
     md.isTrusted = true;
@@ -46,8 +53,10 @@ export class StatusBarManager implements vscode.Disposable {
     md.appendMarkdown(`### Antigravity Usage Intelligence\n\n`);
     md.appendMarkdown(`- **Model:** ${snapshot.model || 'N/A'}\n`);
     md.appendMarkdown(`- **State:** ${snapshot.agentState || 'IDLE'}\n`);
-    md.appendMarkdown(`- **Today:** ${(snapshot.todayTokens || 0).toLocaleString()} tokens (${snapshot.todayPrompts || 0} prompts)\n`);
-    md.appendMarkdown(`- **This Week:** ${(snapshot.weekTokens || 0).toLocaleString()} tokens (${snapshot.weekPrompts || 0} prompts)\n`);
+    md.appendMarkdown(`- **Today:** ${(snapshot.todayTokens || 0).toLocaleString()} tokens • **${todayCostFmt}** (${snapshot.todayPrompts || 0} prompts)\n`);
+    md.appendMarkdown(`- **Last 7 Days:** ${(snapshot.weekTokens || 0).toLocaleString()} tokens • **${weekCostFmt}** (${snapshot.weekPrompts || 0} prompts)\n`);
+    md.appendMarkdown(`- **Last 30 Days:** ${(snapshot.monthTokens || 0).toLocaleString()} tokens • **${monthCostFmt}** (${snapshot.monthPrompts || 0} prompts)\n`);
+    md.appendMarkdown(`- **All-Time Total:** ${(snapshot.totalTokens || 0).toLocaleString()} tokens • **${totalCostFmt}** (${snapshot.totalPrompts || 0} prompts)\n`);
     if (snapshot.conversationId) {
       md.appendMarkdown(`- **Active Conversation:** \`${snapshot.conversationId.slice(0, 8)}...\` (${snapshot.turnCount || 0} turns)\n`);
     }
